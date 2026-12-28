@@ -3,10 +3,12 @@ app=SimplePrint.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 cp SimplePrint.ppd "$app/Contents/Resources/"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.1.${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
 swift Icon.swift
 iconutil -c icns AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 for cpu in arm64 x86_64; do
-  swiftc -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift -o "print-$cpu"
+  swiftc -import-objc-header Printing.h -lcups -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift -o "print-$cpu"
 done
 lipo -create print-arm64 print-x86_64 -output "$app/Contents/MacOS/SimplePrint"
 codesign --force --sign - "$app"

@@ -21,13 +21,67 @@ struct Failure: LocalizedError {
     if p.terminationStatus != 0 { throw Failure(result) }
     return result
 }
-func printers() -> [String] {
-    let list = (try? run("/usr/bin/lpstat",["-a"])) ?? ""
-    return list.split(separator:"\n").compactMap { line -> String? in
-        guard let first = line.split(separator:" ").first,
-              first.lowercased() != "simpleprint", !first.contains(":") else { return nil }
-        return String(first)
-    }.sorted()
+struct Printer:Identifiable {
+    let id:String
+    let options:[String:String]
+    let standard:Bool
+    var name:String {
+        let label = options["printer-info"] ?? ""
+        return label.isEmpty ? id.replacingOccurrences(of:"_",with:" ") : label
+    }
+    var address:String { (options["device-uri"] ?? "").lowercased() }
+    var virtual:Bool {
+        id.lowercased() == "simpleprint" || address.contains("127.0.0.1:49371") || address.contains("localhost:49371")
+    }
+    var connection:String {
+        switch address.components(separatedBy:":").first ?? "" {
+        case "usb","usbprint": return "USB"
+        case "dnssd","ipp","ipps","lpd","socket","smb","mdns": return "Network"
+        default: return ""
+        }
+    }
+    var status:String {
+        let reasons = options["printer-state-reasons"] ?? ""
+        if reasons.contains("offline") { return "Offline" }
+        if options["printer-is-accepting-jobs"] == "false" { return "Jobs paused" }
+        if reasons.contains("marker-supply-empty") { return "Replace ink or toner" }
+        if reasons.contains("media-empty") { return "Out of paper" }
+        if reasons.contains("marker-supply-low") || reasons.contains("toner-low") { return "Low ink or toner" }
+        switch options["printer-state"] {
+        case "3": return "Idle"
+        case "4": return "Printing"
+        case "5": return "Paused"
+        default: return ""
+        }
+    }
+    var icon:NSImage? {
+        guard !id.contains("/"),
+              let ppd = try? String(contentsOfFile:"/etc/cups/ppd/"+id+".ppd",encoding:.isoLatin1),
+              let line = ppd.components(separatedBy:"\n").first(where:{$0.hasPrefix("*APPrinterIconPath:")}),
+              let path = line.components(separatedBy:"\"").dropFirst().first,
+              path.hasPrefix("/Library/Printers/") || path.hasPrefix("/System/Library/Printers/"),
+              !path.contains(".."), path.hasSuffix(".icns") else { return nil }
+        return NSImage(contentsOfFile:path)
+    }
+}
+func printers() -> [Printer] {
+    var list:UnsafeMutablePointer<cups_dest_t>?
+    let n = cupsGetDests(&list)
+    guard let list else { return [] }
+    defer { cupsFreeDests(n,list) }
+    var devices = [Printer]()
+    for i in 0..<Int(n) {
+        let d = list[i]
+        guard d.instance == nil else { continue }
+        var options = [String:String]()
+        for j in 0..<Int(d.num_options) {
+            let item = d.options[j]
+            options[String(cString:item.name)] = String(cString:item.value)
+        }
+        let device = Printer(id:String(cString:d.name),options:options,standard:d.is_default != 0)
+        if !device.virtual { devices.append(device) }
+    }
+    return devices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 }
 func installed() -> Bool {
     ((try? run("/usr/bin/lpstat",["-v","SimplePrint"])) ?? "").contains(uri)
@@ -91,20 +145,58 @@ struct Preview: NSViewRepresentable {
 }
 struct Destination: View {
     @Binding var name:String
-    @State var devices = [String]()
+    @State var devices = [Printer]()
+    @State var loaded = false
+    @State var refreshing = false
     var body:some View {
-        HStack {
+        VStack(alignment:.leading,spacing:7) {
+            HStack {
+                Text("Destination").fontWeight(.medium)
+                Spacer()
+                Button(action:reload) { Image(systemName:"arrow.clockwise") }
+                    .buttonStyle(.borderless).help("Refresh printers").disabled(refreshing)
+            }
             Picker("Destination",selection:$name) {
                 Text("Choose a printer").tag("")
-                ForEach(devices,id:\.self) { Text($0.replacingOccurrences(of:"_",with:" ")).tag($0) }
+                if !name.isEmpty && !devices.contains(where:{$0.id == name}) {
+                    Text(loaded ? "Printer unavailable" : "Loading…").tag(name)
+                }
+                ForEach(devices) { device in
+                    Text(title(device)).tag(device.id)
+                }
+            }.labelsHidden().frame(maxWidth:.infinity)
+            if let p = devices.first(where:{$0.id == name}) {
+                HStack {
+                    if let icon = p.icon {
+                        Image(nsImage:icon).resizable().scaledToFit().frame(width:24,height:24)
+                    } else { Image(systemName:"printer") }
+                    Text([p.connection,p.status,p.standard ? "Default" : ""].filter{!$0.isEmpty}.joined(separator:" · "))
+                }.font(.callout).foregroundStyle(.secondary)
+            } else if loaded && devices.isEmpty {
+                Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
             }
-            Button(action:reload) { Image(systemName:"arrow.clockwise") }
-                .buttonStyle(.borderless).help("Refresh printers")
         }.onAppear(perform:reload)
     }
+    func title(_ p:Printer) -> String {
+        let same = devices.filter { $0.name == p.name }
+        var label = p.name
+        if same.count > 1 {
+            let unique = !p.connection.isEmpty && same.filter{$0.connection == p.connection}.count == 1
+            label += " — " + (unique ? p.connection : p.id)
+        }
+        return label + (p.standard ? " (Default)" : "")
+    }
     func reload() {
-        devices = printers()
-        if !devices.contains(name) { name = devices.count == 1 ? devices[0] : "" }
+        guard !refreshing else { return }
+        refreshing = true
+        DispatchQueue.global().async {
+            let found = printers()
+            DispatchQueue.main.async {
+                devices = found
+                loaded = true
+                refreshing = false
+            }
+        }
     }
 }
 extension View {
@@ -191,12 +283,14 @@ struct Job: View {
     }
     func submit() {
         guard let data = result?.dataRepresentation(), !name.isEmpty, name.lowercased() != "simpleprint" else { return }
-        let args = ["-d",name,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
+        let queue = name
+        let args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
                     "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
         busy = true
         DispatchQueue.global().async {
             do {
+                guard printers().contains(where:{$0.id == queue}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
@@ -265,6 +359,7 @@ final class Receiver {
     func read() {
         connection.receive(minimumIncompleteLength:1,maximumLength:65536) { [self] chunk,_,done,err in
             if let chunk { data.append(chunk) }
+            if done && data.isEmpty { connection.cancel(); return }
             if err != nil || data.count > 128*1024*1024 {
                 connection.cancel()
                 DispatchQueue.main.async { app.alert("Couldn’t receive the document. Try a smaller file (up to 128 MB).") }
@@ -350,6 +445,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 if CommandLine.arguments.contains("--test") {
+    let usb = Printer(id:"EPSON_ET_2850_Series",options:["printer-info":"Office Printer (USB)","device-uri":"usb://EPSON","printer-state":"3"],standard:true)
+    let lan = Printer(id:"Office_Printer",options:["printer-info":"Office Printer (WIRELESS)","device-uri":"dnssd://EPSON","printer-state-reasons":"marker-supply-low-warning"],standard:false)
+    precondition(usb.name == "Office Printer (USB)" && usb.connection == "USB" && usb.status == "Idle")
+    precondition(lan.name == "Office Printer (WIRELESS)" && lan.connection == "Network" && lan.status == "Low ink or toner")
+    precondition(Printer(id:"alias",options:["device-uri":uri],standard:false).virtual)
+    precondition(Printer(id:"simpleprint",options:[:],standard:false).virtual)
     precondition(pages("1-3, 2,5",5) == [0,1,2,4])
     for bad in ["0","1-6","2-1","1,","x"] { precondition(pages(bad,5).isEmpty) }
     let doc = PDFDocument()

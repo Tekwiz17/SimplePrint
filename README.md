@@ -6,6 +6,10 @@ Local print preview for a single-user Mac running macOS 14 or later. Native Liqu
 2. Open the app, choose Add SimplePrint Printer and approve the printer change. Choose a destination and enable Open at login. Close Settings.
 3. Print from an app to SimplePrint. Leave all pages and one copy selected. Choose pages and copies in the preview, then Print. Reopen SimplePrint for settings or to remove the printer before deleting the app.
 
+## Two-sided printing
+
+Choose Two-sided under Sides. Auto flips on the long edge for portrait and the short edge for landscape. Advanced → Flip on overrides this for the current job. Page filters use original page numbers before reversing. Collate applies to multiple copies. Quality, collation and duplex depend on printer support.
+
 ## How it works
 
 A CUPS PDF pass-through PPD forwards documents to TCP 127.0.0.1 port 49371. The app holds each incoming PDF in memory (128 MiB limit), fits selected pages to the chosen sheet and hands a temporary PDF to lp. The file is removed after submission. No external service. CUPS may spool jobs on disk. Cancel or close discards an incoming job. Check the real queue for delivery status.

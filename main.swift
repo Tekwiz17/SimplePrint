@@ -96,6 +96,14 @@ func pages(_ input:String, _ count:Int) -> [Int] {
     }
     return Array(set)
 }
+enum FlipEdge:String, CaseIterable {
+    case automatic, long, short
+    func sides(twoSided:Bool, landscape:Bool) -> String {
+        guard twoSided else { return "one-sided" }
+        let shortEdge = self == .short || (self == .automatic && landscape)
+        return shortEdge ? "two-sided-short-edge" : "two-sided-long-edge"
+    }
+}
 struct Format: Equatable {
     var landscape = false
     var paper = "Letter"
@@ -103,8 +111,13 @@ struct Format: Equatable {
     var mono = false
     var custom = false
     var range = ""
+    var parity = 0
+    var reverse = false
     func selection(_ doc:PDFDocument) -> [Int] {
-        custom ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
+        var ids = custom ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
+        if parity != 0 { ids = ids.filter { $0 % 2 == parity - 1 } }
+        if reverse { ids.reverse() }
+        return ids
     }
     func render(_ doc:PDFDocument) -> PDFDocument? {
         let ids = selection(doc)
@@ -214,7 +227,11 @@ struct Job: View {
     @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
     @State var format = Format()
     @State var copies = 1
-    @State var duplex = "one-sided"
+    @State var twoSided = false
+    @State var flip = FlipEdge.automatic
+    @State var quality = 0
+    @State var collate = true
+    var duplex:String { flip.sides(twoSided:twoSided,landscape:format.landscape) }
     @State var expanded = false
     @State var result:PDFDocument?
     @State var error = ""
@@ -225,7 +242,7 @@ struct Job: View {
                 if let result {
                     Preview(doc:result).saturation(format.mono ? 0 : 1)
                 } else {
-                    Text("Enter pages from 1 to \(source.pageCount)").foregroundStyle(.secondary)
+                    Text(format.parity != 0 ? "No matching pages. Check Pages and Advanced → Include." : "Enter pages from 1 to \(source.pageCount)").foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             VStack(alignment:.leading,spacing:16) {
@@ -250,21 +267,25 @@ struct Job: View {
                             Text("Color").tag(false)
                             Text("Black & white").tag(true)
                         }
+                        Picker("Sides",selection:$twoSided) {
+                            Text("One-sided").tag(false)
+                            Text("Two-sided").tag(true)
+                        }.pickerStyle(.segmented)
                         Divider()
-                        DisclosureGroup("Advanced",isExpanded:$expanded) {
-                            VStack(spacing:16) {
-                                Picker("Paper",selection:$format.paper) {
-                                    Text("US Letter").tag("Letter")
-                                    Text("A4").tag("A4")
-                                }
-                                Picker("Sides",selection:$duplex) {
-                                    Text("One-sided").tag("one-sided")
-                                    Text("Flip on long edge").tag("two-sided-long-edge")
-                                    Text("Flip on short edge").tag("two-sided-short-edge")
-                                }
-                                Slider(value:$format.scale,in:25...100,step:5) { Text("Scale  \(Int(format.scale))%") }
-                            }.padding(.top,14)
-                        }
+                        Button {
+                            withAnimation(.easeInOut(duration:0.16)) { expanded.toggle() }
+                        } label: {
+                            HStack {
+                                Text("Advanced").fontWeight(.medium)
+                                Spacer()
+                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                            }.padding(.horizontal,3).frame(maxWidth:.infinity,minHeight:44)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                        if expanded { advanced }
+
                     }.padding(4)
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
@@ -281,12 +302,42 @@ struct Job: View {
         }.padding(16).background(.thinMaterial)
         .onChange(of:format,initial:true) { _, _ in result = format.render(source) }
     }
+    private var advanced:some View {
+        VStack(alignment:.leading,spacing:16) {
+            Picker("Flip on",selection:$flip) {
+                Text(format.landscape ? "Auto (short edge)" : "Auto (long edge)").tag(FlipEdge.automatic)
+                Text("Long edge").tag(FlipEdge.long)
+                Text("Short edge").tag(FlipEdge.short)
+            }.disabled(!twoSided)
+            Picker("Paper",selection:$format.paper) {
+                Text("US Letter").tag("Letter")
+                Text("A4").tag("A4")
+            }
+            Slider(value:$format.scale,in:25...100,step:5) { Text("Scale  \(Int(format.scale))%") }
+            Picker("Quality",selection:$quality) {
+                Text("Printer default").tag(0)
+                Text("Draft").tag(3)
+                Text("Normal").tag(4)
+                Text("High").tag(5)
+            }
+            Picker("Include",selection:$format.parity) {
+                Text("All selected pages").tag(0)
+                Text("Odd pages only").tag(1)
+                Text("Even pages only").tag(2)
+            }
+            Toggle("Reverse page order",isOn:$format.reverse)
+            Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
+        }
+    }
     func submit() {
         guard let data = result?.dataRepresentation(), !name.isEmpty, name.lowercased() != "simpleprint" else { return }
         let queue = name
-        let args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
+        var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
                     "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
+        if quality != 0 { args += ["-o","print-quality="+String(quality)] }
+        if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
+        let arguments = args
         busy = true
         DispatchQueue.global().async {
             do {
@@ -294,7 +345,7 @@ struct Job: View {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
-                try run("/usr/bin/lp",args+[file.path])
+                try run("/usr/bin/lp",arguments+[file.path])
                 DispatchQueue.main.async { close() }
             } catch {
                 DispatchQueue.main.async { self.error = error.localizedDescription; busy = false }
@@ -457,6 +508,19 @@ if CommandLine.arguments.contains("--test") {
     doc.insert(PDFPage(),at:0)
     doc.insert(PDFPage(),at:1)
     var f = Format()
+    for wide in [false,true] {
+        precondition(FlipEdge.automatic.sides(twoSided:true,landscape:wide) == (wide ? "two-sided-short-edge" : "two-sided-long-edge"))
+        precondition(FlipEdge.long.sides(twoSided:true,landscape:wide) == "two-sided-long-edge")
+        precondition(FlipEdge.short.sides(twoSided:true,landscape:wide) == "two-sided-short-edge")
+        for edge in FlipEdge.allCases { precondition(edge.sides(twoSided:false,landscape:wide) == "one-sided") }
+    }
+    f.reverse = true
+    precondition(f.selection(doc) == [1,0])
+    f.parity = 1
+    precondition(f.selection(doc) == [0])
+    f.parity = 2
+    precondition(f.selection(doc) == [1])
+    f = Format()
     f.landscape = true
     f.custom = true
     f.range = "2"

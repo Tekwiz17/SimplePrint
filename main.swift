@@ -43,7 +43,7 @@ final class Receiver {
 }
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem:NSStatusItem?
-    @objc private func openScan() { ScanHelper.refresh(open:true) }
+    @MainActor @objc private func openScan() { ScanHelper.refresh(open:true) }
     @objc private func showPreferences() { settings() }
     @objc private func quitPrint() { NSApp.terminate(nil) }
     private func installMenu() {
@@ -96,29 +96,27 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             server.start(queue:.main)
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
-        do {
-            do { try startReceiver() } catch { alert(error.localizedDescription) }
-            installMenu()
-            standby = prepareJob()
-            UpdateCenter.shared.schedule()
-            DispatchQueue.main.async { ScanHelper.refresh(open:false) }
-            NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
-                if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                   event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {
-                    self.settings()
-                    return nil
-                }
-                return event
+        do { try startReceiver() } catch { alert(error.localizedDescription) }
+        installMenu()
+        standby = prepareJob()
+        UpdateCenter.shared.schedule()
+        DispatchQueue.main.async { ScanHelper.refresh(open:false) }
+        NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {
+                self.settings()
+                return nil
             }
-            let launch = NSAppleEventManager.shared().currentAppleEvent
-            let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
-            let exists = installed()
-            if exists && needsUpdate() {
-                do { try updateQueue(allowPrompt:!login) }
-                catch { NSLog("SimplePrint printer update pending") }
-            }
-            if !exists || !login { settings() }
-        } catch { alert(error.localizedDescription) }
+            return event
+        }
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
+        let exists = installed()
+        if exists && needsUpdate() {
+            do { try updateQueue(allowPrompt:!login) }
+            catch { NSLog("SimplePrint printer update pending") }
+        }
+        if !exists || !login { settings() }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         settings()

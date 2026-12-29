@@ -8,7 +8,7 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves paper, color and duplex after successful submission. My Printers lets you choose a preferred queue without changing the Mac’s default.
 
-Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes through CUPS. Allow local network access when requested. Select a trusted network printer or enter its IP address or full IPP URL. Confirm to install a system-wide IPP Everywhere queue. A bare address uses /ipp/print. USB setup uses a single matching installed model driver when available. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates links to GitHub Releases.
+Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes through CUPS. Allow local network access when requested. Select a trusted network printer or enter its IP address or full IPP URL. Confirm to install a system-wide IPP Everywhere queue. A bare address uses /ipp/print. USB setup lets you choose among matching installed drivers. SimplePrint checks the driver and the USB connection again before installation. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates links to GitHub Releases.
 
 ## Install
 
@@ -21,7 +21,7 @@ Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes th
 
 ## Driver library
 
-Choose Drivers, select the exact model, then Check for Driver. Only model metadata ships with SimplePrint. Checking lists Apple Software Update offers and local CUPS drivers. Install requests approval for one matching printer package only. A manufacturer package can cover several models. Availability depends on macOS and the printer. Vendor-only downloads are not included. For USB, return to Add Printer after installation.
+The catalog recognizes 46 models. This is a recognition list, not a guarantee of driver availability. Drivers checks installed matches locally. From Add Printer, use Find Driver to open the matching record and Check for Driver to look for Apple packages. Only model metadata ships with SimplePrint. Checking lists Apple Software Update offers and local CUPS drivers. Install requests approval for one matching printer package only. A manufacturer package can cover several models. Availability depends on macOS and the printer. Vendor-only downloads are not included. For USB, return to Add Printer after installation.
 
 ## Print a document
 

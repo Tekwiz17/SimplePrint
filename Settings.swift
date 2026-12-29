@@ -102,10 +102,13 @@ struct SettingsPane:View {
         case .general: general
         case .printers: inventory
         case .drivers:
-            LibraryPane(printers:list,store:driverStore)
+            LibraryPane(printers:list,store:driverStore,addPrinter:{ pane = .add })
             inventory
         case .add:
-            Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,finish:{
+            Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,findDriver:{ model in
+                if !driverStore.busy { driverStore.selected = model; driverStore.status = ""; driverStore.available = "" }
+                pane = .drivers
+            },finish:{
                 refreshID = UUID()
                 pane = .printers
             })

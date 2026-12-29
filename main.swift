@@ -443,7 +443,7 @@ struct PageTile:View {
     }
 }
 
-func grayscale(_ data:Data) throws -> Data {
+func grayscalePDF(_ data:Data) throws -> Data {
     let failure = Failure("Couldn’t save this PDF in black and white.")
     let output = NSMutableData()
     guard let doc = PDFDocument(data:data),let sink = CGDataConsumer(data:output as CFMutableData),
@@ -753,7 +753,7 @@ struct Job: View {
         error = ""
         DispatchQueue.global(qos:.userInitiated).async {
             do {
-                let pdf = gray ? try grayscale(data) : data
+                let pdf = gray ? try grayscalePDF(data) : data
                 try pdf.write(to:url,options:.atomic)
             } catch {
                 DispatchQueue.main.async { self.error = error.localizedDescription }
@@ -1071,7 +1071,7 @@ if CommandLine.arguments.contains("--test") {
     let light = PDFDocument(data:plan.render(testDoc)!)!
     precondition(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
     precondition(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")
-    let gray = try! grayscale(sample as Data)
+    let gray = try! grayscalePDF(sample as Data)
     let exported = PDFDocument(data:gray)!
     precondition(exported.pageCount == 2 && !looksBlank(exported.page(at:1)!))
     precondition(definition() != nil)

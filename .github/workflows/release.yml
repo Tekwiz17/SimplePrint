@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: simpleprint-release
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: macos-26
@@ -13,11 +16,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Choose next patch version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName > "$RUNNER_TEMP/releases.json"
+          python3 - "$RUNNER_TEMP/releases.json" >> "$GITHUB_ENV" <<'PY'
+          import json, re, sys
+          versions = [int(m[1]) for item in json.load(open(sys.argv[1])) if (m := re.fullmatch(r'v0\.2\.(\d+)', item['tagName']))]
+          print("VERSION=0.2." + str(max(versions, default=0)+1))
+          PY
       - run: bash build.sh
       - name: Publish universal app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v0.2.0-build.$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+      - name: Clean up original 0.2.0 release titles
+        if: env.VERSION == '0.2.1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit v0.2.0-build.9-1 --title "SimplePrint v0.2.0 (original MIT release)"
+          gh release edit v0.2.0-build.10-1 --title "SimplePrint v0.2.0 (AGPLv3)"

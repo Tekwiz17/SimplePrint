@@ -101,14 +101,10 @@ struct SettingsPane:View {
         case .general: general
         case .printers,.drivers: inventory
         case .add:
-            Section("Add a system printer") {
-                Text("Connect the printer by USB or join its Wi-Fi network. Open Printers & Scanners, choose Add Printer, then select the device and driver.")
-                Button("Open Printers & Scanners",action:systemPrinters).buttonStyle(.borderedProminent)
-            }
-            Section("Installed on this Mac") {
-                inventoryRows
-                Button("View My Printers") { pane = .printers }
-            }
+            Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,finish:{
+                refreshID = UUID()
+                pane = .printers
+            })
         case .diagnostics:
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")

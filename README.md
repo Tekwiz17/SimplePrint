@@ -8,7 +8,7 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves paper, color and duplex after successful submission. My Printers lets you choose a preferred queue without changing the Mac’s default.
 
-Add Printer opens macOS Printers & Scanners. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates links to GitHub Releases.
+Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes through CUPS. Allow local network access when requested. Select a trusted network printer or enter its IP address or full IPP URL. Confirm to install a system-wide IPP Everywhere queue. A bare address uses /ipp/print. USB and vendor-specific setup opens macOS Printers & Scanners. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates links to GitHub Releases.
 
 ## Install
 

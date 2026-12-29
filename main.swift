@@ -226,6 +226,12 @@ if CommandLine.arguments.contains("--test") {
     defaults.set("A4",forKey:"paper")
     precondition(Format.preferred(defaults).mono && Format.preferred(defaults).paper == "A4")
     defaults.removePersistentDomain(forName:suite)
+    precondition(Candidate.endpoint("192.168.1.12") == "ipp://192.168.1.12/ipp/print")
+    precondition(Candidate.endpoint("ipps://office.local:631/print") == "ipps://office.local:631/print")
+    for invalid in ["","http://test","ipp://foo@printer","localhost","127.0.0.1:49371","bad name"] {
+        precondition(Candidate.endpoint(invalid) == nil)
+    }
+    precondition(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
     exit(0)
 }
 let app = App()

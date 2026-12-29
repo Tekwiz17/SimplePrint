@@ -646,7 +646,7 @@ struct Job: View {
                         if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
                         ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
-                        ChoiceRow(title:"Color",first:"Color",second:"Black & white",value:$format.mono)
+                        ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 }))
                         ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided)
                         Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
                             .help("Lighten text and images.")

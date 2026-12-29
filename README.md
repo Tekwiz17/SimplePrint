@@ -26,6 +26,8 @@ Press **⌘P**, select **SimplePrint**, leave all pages and one copy selected, t
 | Sides | Two-sided defaults to long-edge binding in portrait and short-edge in landscape. Override it under Advanced. |
 | Preview | Scroll for a temporary page indicator. The sheet estimate includes copies, page layout and duplex. |
 
+Choose headers and footers in the originating app’s print dialog when available. SimplePrint preserves them as part of the page.
+
 ### Export and printer details
 
 Click the export icon or press **⌘S** to save the preview as a PDF without selecting a printer. The file contains one set of formatted pages. Copies and duplex apply to printing. Black and white exports use grayscale images at 216 dpi, so text in those exports is not selectable.

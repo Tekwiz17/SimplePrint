@@ -42,6 +42,7 @@ final class Receiver {
     }
 }
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    var setupTasks = 0
     var listener:NWListener?
     var windows = [NSWindow]()
     var prefs:NSWindow?
@@ -66,6 +67,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             server.start(queue:.main)
             standby = prepareJob()
+            UpdateCenter.shared.schedule()
             NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
                 if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                    event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {
@@ -148,6 +150,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps:true)
         a.runModal()
     }
+}
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--verify-update" {
+    try PackageCheck.verifyBuild(CommandLine.arguments[2],version:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as! String)
+    exit(0)
 }
 if CommandLine.arguments.contains("--test") {
     let usb = Printer(id:"EPSON_ET_2850_Series",options:["printer-info":"Office Printer (USB)","device-uri":"usb://EPSON","printer-state":"3"],standard:true)

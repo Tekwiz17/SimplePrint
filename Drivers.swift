@@ -71,10 +71,12 @@ final class DriverStore:ObservableObject {
     @Published var busy = false
     func check(_ record:DriverRecord, install:String? = nil) {
         guard !busy else { return }
+        app.setupTasks += 1
         busy = true
         available = ""
         status = install == nil ? "Checking Software Update…" : "Downloading and installing…"
         DispatchQueue.global(qos:.utility).async {
+            defer { DispatchQueue.main.async { app.setupTasks -= 1 } }
             do {
                 let tool = "/usr/sbin/softwareupdate"
                 let offered = try run(tool,["--list"])

@@ -192,8 +192,10 @@ struct Wizard: View {
         let network = discovered
         let display = title
         issue = ""
+        app.setupTasks += 1
         busy = true
         DispatchQueue.global(qos:.userInitiated).async {
+            defer { DispatchQueue.main.async { app.setupTasks -= 1 } }
             do {
                 let existing = printers()
                 guard !existing.contains(where:{$0.address == url.lowercased() || $0.name.caseInsensitiveCompare(display) == .orderedSame}),

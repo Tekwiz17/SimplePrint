@@ -20,6 +20,7 @@ enum Pane:String,CaseIterable {
 }
 
 struct SettingsPane:View {
+    @ObservedObject private var updates = UpdateCenter.shared
     @StateObject private var driverStore = DriverStore()
     @State var pending = needsUpdate()
     @AppStorage("printer") var name = ""
@@ -51,7 +52,7 @@ struct SettingsPane:View {
                 }
                 Section {
                     ForEach([Pane.updates,.about],id:\.self) { item in
-                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                        Label(item.rawValue,systemImage:item.symbol).badge(item == .updates && updates.release != nil ? 1 : 0).tag(item)
                     }
                 }
             }.listStyle(.sidebar).controlSize(.large)
@@ -123,12 +124,7 @@ struct SettingsPane:View {
             }
             Section("Print queues") { inventoryRows }
             Button("Open Printers & Scanners",action:systemPrinters)
-        case .updates:
-            Section("SimplePrint") {
-                LabeledContent("Installed version",value:version)
-                Link("View latest release on GitHub",destination:URL(string:repo+"/releases/latest")!)
-                Text("Quit SimplePrint before replacing the app in Applications. Reopen it to check the virtual printer definition.").foregroundStyle(.secondary)
-            }
+        case .updates: UpdatesPane()
         case .about:
             Section {
                 HStack(spacing:16) {

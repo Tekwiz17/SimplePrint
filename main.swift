@@ -164,51 +164,57 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--verify-upd
 if CommandLine.arguments.contains("--test") {
     let usb = Printer(id:"EPSON_ET_2850_Series",options:["printer-info":"Office Printer (USB)","device-uri":"usb://EPSON","printer-state":"3"],standard:true)
     let lan = Printer(id:"Office_Printer",options:["printer-info":"Office Printer (WIRELESS)","device-uri":"dnssd://EPSON","printer-state-reasons":"marker-supply-low-warning"],standard:false)
-    precondition(usb.name == "Office Printer (USB)" && usb.connection == "USB" && usb.status == "Idle")
-    precondition(lan.name == "Office Printer (WIRELESS)" && lan.connection == "Network" && lan.status == "Low ink or toner")
-    precondition(Printer(id:"alias",options:["device-uri":uri],standard:false).virtual)
-    precondition(Printer(id:"simpleprint",options:[:],standard:false).virtual)
-    precondition(pages("1-3, 2,5",5) == [0,1,2,4])
-    for bad in ["0","1-6","2-1","1,","x"] { precondition(pages(bad,5).isEmpty) }
+    func checkTest(_ condition:Bool,line:Int = #line) {
+        guard condition else {
+            FileHandle.standardError.write(Data("Test failed in main.swift line \(line)\n".utf8))
+            exit(1)
+        }
+    }
+    checkTest(usb.name == "Office Printer (USB)" && usb.connection == "USB" && usb.status == "Idle")
+    checkTest(lan.name == "Office Printer (WIRELESS)" && lan.connection == "Network" && lan.status == "Low ink or toner")
+    checkTest(Printer(id:"alias",options:["device-uri":uri],standard:false).virtual)
+    checkTest(Printer(id:"simpleprint",options:[:],standard:false).virtual)
+    checkTest(pages("1-3, 2,5",5) == [0,1,2,4])
+    for bad in ["0","1-6","2-1","1,","x"] { checkTest(pages(bad,5).isEmpty) }
     let doc = PDFDocument()
     doc.insert(PDFPage(),at:0)
     doc.insert(PDFPage(),at:1)
     var f = Format()
     for wide in [false,true] {
-        precondition(FlipEdge.automatic.sides(twoSided:true,landscape:wide) == (wide ? "two-sided-short-edge" : "two-sided-long-edge"))
-        precondition(FlipEdge.long.sides(twoSided:true,landscape:wide) == "two-sided-long-edge")
-        precondition(FlipEdge.short.sides(twoSided:true,landscape:wide) == "two-sided-short-edge")
-        for edge in FlipEdge.allCases { precondition(edge.sides(twoSided:false,landscape:wide) == "one-sided") }
+        checkTest(FlipEdge.automatic.sides(twoSided:true,landscape:wide) == (wide ? "two-sided-short-edge" : "two-sided-long-edge"))
+        checkTest(FlipEdge.long.sides(twoSided:true,landscape:wide) == "two-sided-long-edge")
+        checkTest(FlipEdge.short.sides(twoSided:true,landscape:wide) == "two-sided-short-edge")
+        for edge in FlipEdge.allCases { checkTest(edge.sides(twoSided:false,landscape:wide) == "one-sided") }
     }
     f.reverse = true
-    precondition(f.selection(doc) == [1,0])
+    checkTest(f.selection(doc) == [1,0])
     f.parity = 1
-    precondition(f.selection(doc) == [0])
+    checkTest(f.selection(doc) == [0])
     f.parity = 2
-    precondition(f.selection(doc) == [1])
+    checkTest(f.selection(doc) == [1])
     f = Format()
     f.landscape = true
     f.custom = true
     f.range = "2"
     let pdf = PDFDocument(data:f.render(PDFDocument(data:doc.dataRepresentation()!)!)!)!
-    precondition(pdf.pageCount == 1 && pdf.page(at:0)!.bounds(for:.mediaBox).width == 792)
+    checkTest(pdf.pageCount == 1 && pdf.page(at:0)!.bounds(for:.mediaBox).width == 792)
     f = Format()
     f.perSheet = 2
     f.scale = 125
-    precondition(f.sheets(5,copies:3,duplex:true) == 6)
-    precondition(f.sheets(5,copies:3,duplex:false) == 9)
-    precondition(PDFDocument(data:f.render(PDFDocument(data:doc.dataRepresentation()!)!)!)?.pageCount == 1)
-    precondition(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
-    precondition(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
-    precondition(usb.available)
+    checkTest(f.sheets(5,copies:3,duplex:true) == 6)
+    checkTest(f.sheets(5,copies:3,duplex:false) == 9)
+    checkTest(PDFDocument(data:f.render(PDFDocument(data:doc.dataRepresentation()!)!)!)?.pageCount == 1)
+    checkTest(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
+    checkTest(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
+    checkTest(usb.available)
     var plan = Format()
     plan.edits.move(1,to:0,count:2)
-    precondition(plan.selection(doc) == [1,0])
+    checkTest(plan.selection(doc) == [1,0])
     plan.skipped = [1]
-    precondition(plan.selection(doc) == [0])
+    checkTest(plan.selection(doc) == [0])
     plan.edits.overrides[1] = true
     plan.edits.overrides[0] = false
-    precondition(plan.selection(doc) == [1])
+    checkTest(plan.selection(doc) == [1])
     plan.economy = true
     let sample = NSMutableData()
     var box = CGRect(x:0,y:0,width:612,height:792)
@@ -222,81 +228,81 @@ if CommandLine.arguments.contains("--test") {
     writer.endPDFPage()
     writer.closePDF()
     let testDoc = PDFDocument(data:sample as Data)!
-    precondition(looksBlank(testDoc.page(at:0)!))
-    precondition(!looksBlank(testDoc.page(at:1)!))
-    precondition(Format().unchanged(testDoc) && !plan.unchanged(testDoc))
+    checkTest(looksBlank(testDoc.page(at:0)!))
+    checkTest(!looksBlank(testDoc.page(at:1)!))
+    checkTest(Format().unchanged(testDoc) && !plan.unchanged(testDoc))
     let light = PDFDocument(data:plan.render(testDoc)!)!
-    precondition(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
-    precondition(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")
+    checkTest(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
+    checkTest(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")
     let gray = try! grayscalePDF(sample as Data)
     let exported = PDFDocument(data:gray)!
-    precondition(exported.pageCount == 2 && !looksBlank(exported.page(at:1)!))
-    precondition(definition() != nil)
+    checkTest(exported.pageCount == 2 && !looksBlank(exported.page(at:1)!))
+    checkTest(definition() != nil)
     let suite = UUID().uuidString
     let defaults = UserDefaults(suiteName:suite)!
     defaults.set(true,forKey:"mono")
     defaults.set("A4",forKey:"paper")
-    precondition(Format.preferred(defaults).mono && Format.preferred(defaults).paper == "A4")
+    checkTest(Format.preferred(defaults).mono && Format.preferred(defaults).paper == "A4")
     defaults.removePersistentDomain(forName:suite)
-    precondition(Candidate.endpoint("192.168.1.12") == "ipp://192.168.1.12/ipp/print")
-    precondition(Candidate.endpoint("ipps://office.local:631/print") == "ipps://office.local:631/print")
+    checkTest(Candidate.endpoint("192.168.1.12") == "ipp://192.168.1.12/ipp/print")
+    checkTest(Candidate.endpoint("ipps://office.local:631/print") == "ipps://office.local:631/print")
     for invalid in ["","http://test","ipp://foo@printer","localhost","127.0.0.1:49371","bad name"] {
-        precondition(Candidate.endpoint(invalid) == nil)
+        checkTest(Candidate.endpoint(invalid) == nil)
     }
-    precondition(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
-    precondition(ConnectionTest.endpoint("ipp://office.local/ipp/print") != nil)
-    precondition(ConnectionTest.endpoint("socket://192.168.1.2:9100") != nil)
-    precondition(ConnectionTest.endpoint("dnssd://Office%20Printer._ipp._tcp.local./") != nil)
-    precondition(ConnectionTest.endpoint(uri) == nil)
-    precondition(ConnectionTest.endpoint("file:///tmp/test") == nil)
+    checkTest(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
+    checkTest(ConnectionTest.endpoint("ipp://office.local/ipp/print") != nil)
+    checkTest(ConnectionTest.endpoint("socket://192.168.1.2:9100") != nil)
+    checkTest(ConnectionTest.endpoint("dnssd://Office%20Printer._ipp._tcp.local./") != nil)
+    checkTest(ConnectionTest.endpoint(uri) == nil)
+    checkTest(ConnectionTest.endpoint("file:///tmp/test") == nil)
     let pausedQueue = Printer(id:"office",options:["printer-state":"5","device-uri":"ipp://office.local/ipp/print"],standard:false)
-    precondition(pausedQueue.repairable && !pausedQueue.available)
-    precondition(!Printer(id:"SimplePrint",options:pausedQueue.options,standard:false).repairable)
+    checkTest(pausedQueue.repairable && !pausedQueue.available)
+    checkTest(!Printer(id:"SimplePrint",options:pausedQueue.options,standard:false).repairable)
     for (brand,model) in [("Epson","ET-2850"),("HP","ENVY 6055e"),("Canon","TS3522"),("Brother","HL-L2350DW")] {
         let p = Printer(id:"office",options:["printer-info":"Office","printer-device-id":"MFG:"+brand+";MDL:"+model+";"],standard:false)
-        precondition(p.driverRecord?.model == model)
+        checkTest(p.driverRecord?.model == model)
         let c = Candidate(name:"Office Printer",address:"ipp://office.local/ipp/print",evidence:[brand+" "+model])
-        precondition(c.model?.model == model)
+        checkTest(c.model?.model == model)
     }
-    precondition(DriverRecord.identify(["EPSON ET-2850","Brother HL-L2350DW"]) == nil)
-    precondition(DriverRecord.catalog.count == 83)
-    precondition(DriverRecord.match("Hewlett-Packard OfficeJet Pro 9015e")?.brand == "HP")
+    checkTest(DriverRecord.identify(["EPSON ET-2850","Brother HL-L2350DW"]) == nil)
+    checkTest(DriverRecord.catalog.count == 83)
+    checkTest(DriverRecord.match("Hewlett-Packard OfficeJet Pro 9015e")?.brand == "HP")
     let controls = DeviceOption.parse("MediaType/Media: *Plain Glossy\nBRResolution/Resolution: 300dpi *600dpi\nCNFeed/Feed: *Auto Rear\nHPEconoMode/Economy: *False True\nUntrusted/Other: A B")
-    precondition(controls.count == 4)
-    precondition(controls.first(where:{$0.id == "MediaType"})?.standard == "Plain")
-    precondition((try? DeviceOption.arguments(["MediaType":"Glossy"],from:controls)) == ["-o","MediaType=Glossy"])
-    precondition((try? DeviceOption.arguments(["CNFeed":"Missing"],from:controls)) == nil)
+    checkTest(controls.count == 4)
+    checkTest(controls.first(where:{$0.id == "MediaType"})?.standard == "Plain")
+    checkTest((try? DeviceOption.arguments(["MediaType":"Glossy"],from:controls)) == ["-o","MediaType=Glossy"])
+    checkTest((try? DeviceOption.arguments(["CNFeed":"Missing"],from:controls)) == nil)
     let epson = DriverRecord.match("EPSON ET-2850 Series")!
-    precondition(DriverRecord.match("EPSON ET-2850U")?.model == "ET-2850U")
-    precondition(DriverRecord.match("EPSON ET-2850X") == nil)
-    for record in DriverRecord.catalog { precondition(DriverRecord.match(record.id)?.id == record.id) }
+    checkTest(DriverRecord.match("EPSON ET-2850U")?.model == "ET-2850U")
+    checkTest(DriverRecord.match("EPSON ET-2850X") == nil)
+    for record in DriverRecord.catalog { checkTest(DriverRecord.match(record.id)?.id == record.id) }
     let variants = "first EPSON ET-2850 Series\nsecond EPSON ET-2850 Series\nsecond EPSON ET-2850 Series\nthird EPSON ET-2850U"
-    precondition(epson.installed(variants).count == 2)
-    precondition(epson.offers("* Label: Epson Printer Drivers ET-3850").isEmpty)
-    precondition(epson.installed("id EPSON ET-2850 Series").count == 1)
-    precondition(epson.offers("* Label: EPSON Printer Drivers-1.0\n* Label: HP Printer Drivers-1.0\n* Label: macOS Update").count == 1)
-    precondition(epson.offers("* Label: Epson ET-3850 Printer Driver\n* Label: Epson Firmware").isEmpty)
+    checkTest(epson.installed(variants).count == 2)
+    checkTest(epson.offers("* Label: Epson Printer Drivers ET-3850").isEmpty)
+    checkTest(epson.installed("id EPSON ET-2850 Series").count == 1)
+    checkTest(epson.offers("* Label: EPSON Printer Drivers-1.0\n* Label: HP Printer Drivers-1.0\n* Label: macOS Update").count == 1)
+    checkTest(epson.offers("* Label: Epson ET-3850 Printer Driver\n* Label: Epson Firmware").isEmpty)
     for size in ["A4","Letter"] {
         let testPage = PDFDocument(data:try! TestSheet.make(size))!
-        precondition(testPage.pageCount == 1 && !looksBlank(testPage.page(at:0)!))
-        precondition(testPage.page(at:0)!.bounds(for:.mediaBox).width == (size == "A4" ? 595 : 612))
+        checkTest(testPage.pageCount == 1 && !looksBlank(testPage.page(at:0)!))
+        checkTest(testPage.page(at:0)!.bounds(for:.mediaBox).width == (size == "A4" ? 595 : 612))
     }
     for reason in ["media-jam-error","cover-open","media-empty","offline"] {
         let blocked = Printer(id:"test",options:["printer-state-reasons":reason],standard:false)
-        precondition(!blocked.available && blocked.guidance != nil)
+        checkTest(!blocked.available && blocked.guidance != nil)
     }
-    precondition(QueueItem(id:1,title:"Test",state:4,created:0).status == "Held")
+    checkTest(QueueItem(id:1,title:"Test",state:4,created:0).status == "Held")
     for (brand,names) in Manufacturer.publishers {
         let host = Manufacturer.domains[brand]!.first!
-        precondition(Manufacturer.allowed(URL(string:"https://download."+host+"/file.pkg")!,brand:brand))
-        precondition(!Manufacturer.allowed(URL(string:"https://"+host+".invalid/file.pkg")!,brand:brand))
-        precondition(!Manufacturer.allowed(URL(string:"http://"+host+"/x")!,brand:brand))
+        checkTest(Manufacturer.allowed(URL(string:"https://download."+host+"/file.pkg")!,brand:brand))
+        checkTest(!Manufacturer.allowed(URL(string:"https://"+host+".invalid/file.pkg")!,brand:brand))
+        checkTest(!Manufacturer.allowed(URL(string:"http://"+host+"/x")!,brand:brand))
         let signer = "  1. Developer ID Installer: "+names[0]+" (ABC1234567)"
-        precondition(Manufacturer.signer(signer,brand:brand) != nil)
-        precondition(Manufacturer.signer(signer,brand:brand == "HP" ? "Canon" : "HP") == nil)
+        checkTest(Manufacturer.signer(signer,brand:brand) != nil)
+        checkTest(Manufacturer.signer(signer,brand:brand == "HP" ? "Canon" : "HP") == nil)
     }
-    precondition(Manufacturer.driverPayload("Library/Printers/PPDs/Contents/Resources/example.ppd.gz"))
-    precondition(!Manufacturer.driverPayload("Applications/Utilities/Firmware.app"))
+    checkTest(Manufacturer.driverPayload("Library/Printers/PPDs/Contents/Resources/example.ppd.gz"))
+    checkTest(!Manufacturer.driverPayload("Applications/Utilities/Firmware.app"))
     var collection = StyleData()
     var standardFormat = Format()
     standardFormat.mono = true
@@ -307,42 +313,42 @@ if CommandLine.arguments.contains("--test") {
     let saved = try JSONEncoder().encode(collection.entries)
     try restored.merge(saved)
     try restored.merge(saved)
-    precondition(restored.entries.count == 1 && restored.entries[0].style == school)
+    checkTest(restored.entries.count == 1 && restored.entries[0].style == school)
     restored.defaults["Office"] = restored.entries[0].id
     restored.recent["Office"] = PrintStyle(Format(),duplex:false)
-    precondition(restored.preferred("Office",remember:true) == school)
-    precondition(restored.preferred("Home",remember:true) == nil)
+    checkTest(restored.preferred("Office",remember:true) == school)
+    checkTest(restored.preferred("Home",remember:true) == nil)
     restored.delete(restored.entries[0].id)
-    precondition(restored.defaults.isEmpty && restored.preferred("Office",remember:false) == nil)
+    checkTest(restored.defaults.isEmpty && restored.preferred("Office",remember:false) == nil)
     var bad = school
     bad.perSheet = 0
     let corrupt = try JSONEncoder().encode([collection.entries[0],SavedStyle(name:"Bad",style:bad)])
-    precondition((try? restored.merge(corrupt)) == nil && restored.entries.isEmpty)
+    checkTest((try? restored.merge(corrupt)) == nil && restored.entries.isEmpty)
     var manual = Format()
     manual.edits.overrides[0] = false
-    precondition(school.applying(to:manual).selection(doc) == [1])
-    precondition(school.applying(to:Format()).selection(doc) == [0,1])
+    checkTest(school.applying(to:manual).selection(doc) == [1])
+    checkTest(school.applying(to:Format()).selection(doc) == [0,1])
     var geometry = Format()
     geometry.margins = SheetInsets(top:1,bottom:0.5,left:0.25,right:0.75)
-    precondition(geometry.margins.inside(CGRect(x:0,y:0,width:612,height:792)) == CGRect(x:18,y:36,width:540,height:684))
+    checkTest(geometry.margins.inside(CGRect(x:0,y:0,width:612,height:792)) == CGRect(x:18,y:36,width:540,height:684))
     let customStyle = PrintStyle(geometry,duplex:false)
     let decoded = try JSONDecoder().decode(PrintStyle.self,from:JSONEncoder().encode(customStyle))
-    precondition(decoded.applying(to:Format()).margins == geometry.margins)
+    checkTest(decoded.applying(to:Format()).margins == geometry.margins)
     geometry.margins.left = -1
-    precondition(!PrintStyle(geometry,duplex:false).valid)
+    checkTest(!PrintStyle(geometry,duplex:false).valid)
     geometry = Format()
     geometry.scale = 200
     var clippedPages = [Int]()
     let croppedPDF = geometry.render(testDoc) { clippedPages.append($0) }
-    precondition(croppedPDF != nil && clippedPages == [2])
+    checkTest(croppedPDF != nil && clippedPages == [2])
     geometry.scale = 100
     geometry.edits.rotate(1,by:90)
     geometry.edits.move(1,to:0,count:2)
-    precondition(geometry.edits.turns[1] == 90)
+    checkTest(geometry.edits.turns[1] == 90)
     let rotated = PDFDocument(data:geometry.render(testDoc)!)!
-    precondition(!looksBlank(rotated.page(at:0)!) && looksBlank(rotated.page(at:1)!))
+    checkTest(!looksBlank(rotated.page(at:0)!) && looksBlank(rotated.page(at:1)!))
     geometry.edits.rotate(1,by:-90)
-    precondition(geometry.edits.turns.isEmpty)
+    checkTest(geometry.edits.turns.isEmpty)
     exit(0)
 }
 let app = App()

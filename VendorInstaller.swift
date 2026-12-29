@@ -150,7 +150,12 @@ struct VendorInstaller:View {
         .alert("Install driver for all users?",isPresented:$confirming) {
             Button("Cancel",role:.cancel) {}
             Button("Install") { if let package = reviewed { install(package) } }
-        } message: { Text((reviewed?.filename ?? "")+"\n"+(reviewed?.signer ?? "")+"\nOnly proceed if you trust the package and have reviewed the manufacturer’s terms. macOS will ask for administrator approval.") }
+        } message: { Text(confirmation) }
+    }
+    private var confirmation:String {
+        guard let item = reviewed else { return "" }
+        let warning = "Only proceed if you trust the package and have reviewed the manufacturer’s terms. macOS will ask for administrator approval."
+        return [item.filename,item.signer,warning].joined(separator:"\n")
     }
     func review(_ url:URL) {
         store.busy = true

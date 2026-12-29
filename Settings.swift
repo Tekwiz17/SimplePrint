@@ -64,10 +64,16 @@ struct SettingsPane:View {
                 }
             }.listStyle(.sidebar).controlSize(.large)
             .safeAreaInset(edge:.bottom) {
-                HStack {
+                VStack(spacing:10) {
+                    Button { ScanHelper.refresh(open:true) } label: {
+                        Label("Open SimpleScan",systemImage:"scanner")
+                            .frame(maxWidth:.infinity,minHeight:26)
+                    }.help("Open SimpleScan (⇧⌘S)").keyboardShortcut("s",modifiers:[.command,.shift])
+                    HStack {
                     Text("v"+version).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Quit") { NSApp.terminate(nil) }.help("Quit SimplePrint")
+                    }
                 }.padding(16)
             }.navigationSplitViewColumnWidth(min:175,ideal:205,max:250)
         } detail: {

@@ -74,6 +74,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do { try startReceiver() } catch { alert(error.localizedDescription) }
             standby = prepareJob()
             UpdateCenter.shared.schedule()
+            DispatchQueue.main.async { ScanHelper.refresh(open:false) }
             NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
                 if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                    event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {

@@ -58,6 +58,7 @@ enum PackageCheck {
               plist["CFBundleExecutable"] as? String == "SimplePrint",
               plist["CFBundleShortVersionString"] as? String == version else { throw Failure("Unexpected app or version in the update.") }
         try run("/usr/bin/codesign",["--verify","--deep","--strict",bundle.path])
+        try ScanHelper.verify(bundle.appendingPathComponent(ScanHelper.relativePath),version:version)
         return bundle
     }
     static func swap(_ old:URL,_ new:URL) throws {
@@ -81,6 +82,7 @@ enum PackageCheck {
         try fm.createDirectory(at:target,withIntermediateDirectories:false)
         try swap(target,staged)
         precondition(fm.fileExists(atPath:target.appendingPathComponent("Contents/Info.plist").path))
+        try ScanHelper.test(host:target,version:version,root:root)
         try swap(target,staged)
         precondition(fm.fileExists(atPath:staged.appendingPathComponent("Contents/Info.plist").path))
         precondition(ReleaseInfo.parts("0.2.9")!.lexicographicallyPrecedes(ReleaseInfo.parts("0.2.10")!))
@@ -156,6 +158,7 @@ enum PackageCheck {
                 }.value
                 guard !app.windows.contains(where:{$0 !== app.prefs && $0 !== app.standby}),
                       app.setupTasks == 0 else { throw Failure("Finish open print jobs or printer setup, then try again.") }
+                guard !ScanHelper.running else { throw Failure("Save your scans and quit SimpleScan, then update again.") }
                 let restart = Process()
                 restart.executableURL = URL(fileURLWithPath:"/bin/sh")
                 restart.arguments = ["-c","while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"","SimplePrint",String(ProcessInfo.processInfo.processIdentifier),target.path]

@@ -4,12 +4,16 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
-## SimpleScan (optional beta)
+## SimpleScan (included)
 
-1. [Download SimpleScan.zip](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimpleScan.zip), unzip it and move SimpleScan to Applications. It runs independently and uses the same ad-hoc signing as SimplePrint.
+1. Install **SimplePrint.app** from SimplePrint.zip. In SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). The first click sets up the bundled scanner in **~/Applications** for your account and launches it. No second download.
 2. Connect a scanner recognized by macOS over USB or the local network. Open **Scan**, choose the device and use its detailed controls for resolution and scan area where available.
 3. Originals stay in **Pictures/SimpleScan**. Use the folder button to find them. **Add Files** accepts PDFs and images even without a scanner.
 4. In **Review**, drag pages into order, rotate or remove pages, then choose **Save PDF** (⌘S). Removing a page leaves the original file intact.
+
+After setup you can quit SimplePrint and launch SimpleScan from Finder (Go → Go to Folder → `~/Applications`), Spotlight, Launchpad where available, or Apps on macOS 26. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**. Indexing can take time.
+
+**Upgrading from 0.4.1** — Quit the old standalone SimpleScan and move it out of Applications to avoid duplicate results. Remove any old Dock shortcut and pin the new one. SimplePrint never replaces an unmanaged copy in ~/Applications. Quit SimpleScan before updating SimplePrint. The managed copy refreshes when SimplePrint reopens. To restore a deleted copy, click **Open SimpleScan** again.
 
 Hardware support depends on the scanner and its macOS driver. Check the saved PDF before removing originals.
 

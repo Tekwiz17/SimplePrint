@@ -224,6 +224,9 @@ struct Workspace: View {
 
 final class AppDelegate:NSObject,NSApplicationDelegate {
     let studio = Studio()
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        NSApp.setActivationPolicy(.regular)
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         guard studio.dirty else { return .terminateNow }
@@ -252,6 +255,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let pages = try! Sheet.read(file)
             try! FileManager.default.removeItem(at:file)
             precondition(pages.count == 2 && pages[0].page.rotation == 180 && pages[1].page.rotation == 90)
+            print("SimpleScan PDF test passed")
             exit(0)
         }
     }

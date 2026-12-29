@@ -243,6 +243,16 @@ if CommandLine.arguments.contains("--test") {
     precondition(epson.installed("id EPSON ET-2850 Series").count == 1)
     precondition(epson.offers("* Label: EPSON Printer Drivers-1.0\n* Label: HP Printer Drivers-1.0\n* Label: macOS Update").count == 1)
     precondition(epson.offers("* Label: Epson ET-3850 Printer Driver\n* Label: Epson Firmware").isEmpty)
+    for size in ["A4","Letter"] {
+        let testPage = PDFDocument(data:try! TestSheet.make(size))!
+        precondition(testPage.pageCount == 1 && !looksBlank(testPage.page(at:0)!))
+        precondition(testPage.page(at:0)!.bounds(for:.mediaBox).width == (size == "A4" ? 595 : 612))
+    }
+    for reason in ["media-jam-error","cover-open","media-empty","offline"] {
+        let blocked = Printer(id:"test",options:["printer-state-reasons":reason],standard:false)
+        precondition(!blocked.available && blocked.guidance != nil)
+    }
+    precondition(QueueItem(id:1,title:"Test",state:4,created:0).status == "Held")
     exit(0)
 }
 let app = App()

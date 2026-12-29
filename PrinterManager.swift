@@ -42,7 +42,7 @@ struct Printer:Identifiable {
         }
     }
     var available:Bool {
-        !["Offline","Paused","Jobs paused"].contains(status) && options["printer-state"] != "5"
+        guidance == nil && options["printer-state"] != "5"
     }
     var supplies:String {
         let names = (options["marker-names"] ?? "").components(separatedBy:",")

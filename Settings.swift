@@ -34,6 +34,7 @@ struct SettingsPane:View {
     @State var removing = false
     @State var list:[Printer] = []
     @State var loading = true
+    @State private var openQueue:Printer?
     @State var count:[String:Int] = [:]
     @State var refreshed:Date?
     @State var refreshID = UUID()
@@ -91,6 +92,7 @@ struct SettingsPane:View {
                 try? await Task.sleep(nanoseconds:5_000_000_000)
             }
         }
+        .sheet(item:$openQueue) { printer in QueuePanel(queue:printer) }
         .alert("Remove the SimplePrint printer?",isPresented:$removing) {
             Button("Cancel",role:.cancel) {}
             Button("Remove",role:.destructive) { if active { configure() } }
@@ -196,6 +198,7 @@ struct SettingsPane:View {
         if loading { ProgressView() }
         else if list.isEmpty { Text("No physical printers found.").foregroundStyle(.secondary) }
         ForEach(list) { p in
+            if let hint = p.guidance { Text(hint).font(.caption).foregroundStyle(.secondary) }
             LabeledContent(p.name,value:(p.status.isEmpty ? "Unknown" : p.status) + (count[p.id].map { " · \($0) queued" } ?? ""))
         }
     }
@@ -221,6 +224,8 @@ struct SettingsPane:View {
                     LabeledContent("Connection",value:p.connection.isEmpty ? "Unknown" : p.connection)
                     LabeledContent("macOS default",value:p.standard ? "Yes" : "No")
                 } else {
+                    if let hint = p.guidance { Text(hint).foregroundStyle(.secondary) }
+                    Button("Manage Queue & Test Page…") { openQueue = p }
                     if let jobs = count[p.id] { LabeledContent("Queued jobs",value:String(jobs)) }
                     LabeledContent("Ink and toner",value:p.supplies.isEmpty ? "Not reported" : p.supplies)
                     if name != p.id {

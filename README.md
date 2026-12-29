@@ -19,6 +19,12 @@ Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes th
 
 **Updating** · Reopen SimplePrint, quit from Settings, replace the app and launch it again. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
+## Queue controls and test page
+
+Open **My Printers → Manage Queue & Test Page**. The list refreshes every three seconds while open and shows only your active jobs. Hold a waiting job or release a held one. Cancel targets a single job and asks for confirmation. Pages already sent to the printer may still print.
+
+**Print test page** asks before sending one sheet with color patches, grayscale, fine lines and text. It uses your default Letter or A4 setting. This is a general print check, not a manufacturer nozzle test. Status depends on the queue and printer driver.
+
 ## Driver library
 
 The catalog recognizes 46 models. This is a recognition list, not a guarantee of driver availability. Drivers checks installed matches locally. From Add Printer, use Find Driver to open the matching record and Check for Driver to look for Apple packages. Only model metadata ships with SimplePrint. Checking lists Apple Software Update offers and local CUPS drivers. Install requests approval for one matching printer package only. A manufacturer package can cover several models. Availability depends on macOS and the printer. Vendor-only downloads are not included. For USB, return to Add Printer after installation.

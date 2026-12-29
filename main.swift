@@ -42,6 +42,32 @@ final class Receiver {
     }
 }
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var statusItem:NSStatusItem?
+    @objc private func openScan() { ScanHelper.refresh(open:true) }
+    @objc private func showPreferences() { settings() }
+    @objc private func quitPrint() { NSApp.terminate(nil) }
+    private func installMenu() {
+        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName:"printer",accessibilityDescription:"SimplePrint")
+        item.button?.toolTip = "SimplePrint"
+        let menu = NSMenu()
+        func add(_ name:String,_ action:Selector,_ key:String) {
+            let entry = menu.addItem(withTitle:name,action:action,keyEquivalent:key)
+            entry.target = self
+        }
+        add("Open SimpleScan",#selector(openScan),"")
+        add("SimplePrint Settings…",#selector(showPreferences),",")
+        menu.addItem(.separator())
+        add("Quit SimplePrint",#selector(quitPrint),"q")
+        item.menu = menu
+        statusItem = item
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(scanClosed(_:)),name:NSWorkspace.didTerminateApplicationNotification,object:nil)
+    }
+    @objc private func scanClosed(_ note:Notification) {
+        guard let process = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              process.bundleIdentifier == ScanHelper.identifier else { return }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { ScanHelper.refresh(open:false) }
+    }
     var setupTasks = 0
     var listener:NWListener?
     var windows = [NSWindow]()
@@ -72,6 +98,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification:Notification) {
         do {
             do { try startReceiver() } catch { alert(error.localizedDescription) }
+            installMenu()
             standby = prepareJob()
             UpdateCenter.shared.schedule()
             DispatchQueue.main.async { ScanHelper.refresh(open:false) }

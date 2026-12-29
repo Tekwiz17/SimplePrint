@@ -164,7 +164,13 @@ enum PackageCheck {
                 restart.arguments = ["-c","while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"","SimplePrint",String(ProcessInfo.processInfo.processIdentifier),target.path]
                 try PackageCheck.swap(target,staged)
                 staging = nil
-                do { try restart.run() }
+                do {
+                    let helper = ScanHelper.destination
+                    if (try? ScanHelper.metadata(helper)) != nil {
+                        try ScanHelper.sync(host:target,version:item.version,target:helper,firstOpen:false,active:ScanHelper.running)
+                    }
+                    try restart.run()
+                }
                 catch { try PackageCheck.swap(target,staged); throw error }
                 UserDefaults.standard.set(folder.path,forKey:"lastBackup")
                 NSApp.terminate(nil)

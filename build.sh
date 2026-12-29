@@ -4,7 +4,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 cp Drivers.json LICENSE SimplePrint.ppd "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.2}" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.3}" "$app/Contents/Info.plist"
 swift Icon.swift
 iconutil -c icns AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 helper="$app/Contents/Helpers/SimpleScan.app"
@@ -12,8 +12,11 @@ scan="$helper/Contents"
 mkdir -p "$scan/MacOS" "$scan/Resources"
 cp Scan.plist "$scan/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$scan/Info.plist"
-cp LICENSE "$app/Contents/Resources/AppIcon.icns" "$scan/Resources/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.2}" "$scan/Info.plist"
+cp LICENSE "$scan/Resources/"
+swift Icon.swift --scan
+iconutil -c icns AppIcon.iconset -o "$scan/Resources/AppIcon.icns"
+if cmp -s "$scan/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"; then exit 1; fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.3}" "$scan/Info.plist"
 for cpu in arm64 x86_64; do
   swiftc -parse-as-library -swift-version 5 -target "$cpu-apple-macos14.0" SimpleScan.swift Surfaces.swift -o "scan-$cpu"
 done
@@ -36,4 +39,6 @@ trap 'rm -rf "$probe"' EXIT
 ditto "$helper" "$probe/SimpleScan.app"
 open -W -n --stdout "$probe/output" "$probe/SimpleScan.app" --args --test
 grep -F 'SimpleScan PDF test passed' "$probe/output"
+open -W -n --stdout "$probe/window" "$probe/SimpleScan.app" --args --window-test
+grep -F 'SimpleScan regular window passed' "$probe/window"
 shasum -a 256 SimplePrint.zip > SHA256SUMS

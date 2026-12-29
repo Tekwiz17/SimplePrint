@@ -170,7 +170,7 @@ struct Workspace: View {
                             ForEach(model.devices,id:\.self) { scanner in
                                 Button(scanner.name ?? "Scanner") { model.device = scanner }
                             }
-                        }.fixedSize().padding(10)
+                        }.lineLimit(1).frame(maxWidth:320).padding(.horizontal,12).padding(.vertical,8).glassPanel(18).padding(10)
                         Capture(studio:model,device:device)
                     } else {
                         ContentUnavailableView {
@@ -214,8 +214,10 @@ struct Workspace: View {
                 }.pickerStyle(.segmented).fixedSize().disabled(model.pages.isEmpty)
                 Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
             }
-        }.frame(minWidth:1000,minHeight:670)
-        .onAppear { model.start() }
+        }.frame(minWidth:1000,minHeight:670).background(Color(nsColor:.windowBackgroundColor))
+        .onAppear {
+            if !CommandLine.arguments.contains("--window-test") { model.start() }
+        }
         .alert("SimpleScan",isPresented:Binding(get:{model.warning != nil},set:{if !$0 { model.warning = nil }})) {
             Button("OK") { model.warning = nil }
         } message: { Text(model.warning ?? "") }
@@ -226,6 +228,14 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     let studio = Studio()
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.setActivationPolicy(.regular)
+        if CommandLine.arguments.contains("--window-test") {
+            DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                precondition(NSApp.activationPolicy() == .regular)
+                precondition(NSApp.windows.contains { $0.isVisible && $0.title == "SimpleScan" })
+                print("SimpleScan regular window passed")
+                exit(0)
+            }
+        }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
@@ -255,6 +265,15 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let pages = try! Sheet.read(file)
             try! FileManager.default.removeItem(at:file)
             precondition(pages.count == 2 && pages[0].page.rotation == 180 && pages[1].page.rotation == 90)
+            let model = Studio()
+            model.pages = pages
+            model.selection = pages[1].id
+            model.pages.move(fromOffsets:IndexSet(integer:1),toOffset:0)
+            precondition(model.index == 0)
+            model.pages[0].angle = 90
+            let result = try! Sheet.pdf(model.pages)
+            precondition(PDFDocument(data:result)?.page(at:0)?.rotation == 180)
+            precondition(pages[1].page.rotation == 90)
             print("SimpleScan PDF test passed")
             exit(0)
         }

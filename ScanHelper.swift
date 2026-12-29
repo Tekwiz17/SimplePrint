@@ -30,6 +30,19 @@ enum ScanHelper {
         }
         try run("/usr/bin/codesign",["--verify","--strict",url.path])
     }
+    static func register(_ target:URL) throws {
+        let status = LSRegisterURL(target as CFURL,true)
+        guard status == noErr else {
+            throw Failure("macOS couldn’t register SimpleScan (\(status)). Open it in Finder at \(target.path).")
+        }
+    }
+    static func isNewer(_ current:NSDictionary,than incoming:NSDictionary) -> Bool {
+        let a = current["CFBundleShortVersionString"] as? String ?? ""
+        let b = incoming["CFBundleShortVersionString"] as? String ?? ""
+        if a != b { return a.compare(b,options:.numeric) == .orderedDescending }
+        return (Int(current["CFBundleVersion"] as? String ?? "") ?? 0) >
+               (Int(incoming["CFBundleVersion"] as? String ?? "") ?? 0)
+    }
     // Only the user’s first Open action may create a new installation.
     @discardableResult
     static func sync(host:URL, version:String, target:URL, firstOpen:Bool, active:Bool) throws -> Bool {
@@ -41,6 +54,10 @@ enum ScanHelper {
         if exists {
             guard let current = try? metadata(target) else {
                 throw Failure("A separate app already exists at \(target.path). Move it aside in Finder and try again.")
+            }
+            if isNewer(current,than:incoming) {
+                if firstOpen { try verify(target,version:current["CFBundleShortVersionString"] as? String ?? "") }
+                return false
             }
             if current.isEqual(incoming), !firstOpen || (try? verify(target,version:version)) != nil { return false }
         }
@@ -63,9 +80,27 @@ enum ScanHelper {
         let target = destination
         guard open || FileManager.default.fileExists(atPath:target.path) else { return }
         do {
+            if open && FileManager.default.fileExists(atPath:target.path) && (try? metadata(target)) == nil {
+                NSWorkspace.shared.activateFileViewerSelecting([target])
+                throw Failure("Move the existing SimpleScan out of ~/Applications, then click Open SimpleScan again. Your scans will stay in Pictures.")
+            }
+            if open && !FileManager.default.fileExists(atPath:target.path) {
+                let legacy = URL(fileURLWithPath:"/Applications/SimpleScan.app")
+                if FileManager.default.fileExists(atPath:legacy.path) {
+                    let alert = NSAlert()
+                    alert.messageText = "Another SimpleScan is installed"
+                    alert.informativeText = "Keep the old app or move it aside in Finder to avoid duplicate search results. The bundled copy will open from ~/Applications."
+                    alert.addButton(withTitle:"Continue")
+                    alert.addButton(withTitle:"Show in Finder")
+                    if alert.runModal() == .alertSecondButtonReturn {
+                        NSWorkspace.shared.activateFileViewerSelecting([legacy])
+                        return
+                    }
+                }
+            }
             let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as! String
             let changed = try sync(host:Bundle.main.bundleURL,version:version,target:target,firstOpen:open,active:running)
-            if changed || open { LSRegisterURL(target as CFURL,true) }
+            if changed || open { try register(target) }
             guard open else { return }
             if let other = NSRunningApplication.runningApplications(withBundleIdentifier:identifier).first,
                other.bundleURL?.standardizedFileURL.path != target.standardizedFileURL.path {
@@ -92,14 +127,27 @@ enum ScanHelper {
         let created = try install(true)
         let reused = try install(true,true)
         precondition(created && !reused)
+        let moved = root.appendingPathComponent("Moved SimplePrint.app")
+        try FileManager.default.moveItem(at:host,to:moved)
+        let afterMove = try sync(host:moved,version:version,target:target,firstOpen:true,active:false)
+        precondition(!afterMove)
+        try FileManager.default.moveItem(at:moved,to:host)
         let plist = target.appendingPathComponent("Contents/Info.plist")
         let old = NSMutableDictionary(contentsOf:plist)!
+        old["CFBundleShortVersionString"] = "999.10.0"
+        precondition(old.write(to:plist,atomically:true))
+        let downgrade = try install(false)
+        precondition(!downgrade)
         old["CFBundleShortVersionString"] = "0.4.1"
         precondition(old.write(to:plist,atomically:true))
         precondition((try? install(false,true)) == nil)
         let updated = try install(false)
         precondition(updated)
         try verify(target,version:version)
+        try register(target)
+        let registered = NSWorkspace.shared.urlsForApplications(withBundleIdentifier:identifier)
+        precondition(registered.contains { $0.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path })
+        print("Moved host, downgrade protection and Launch Services lookup passed")
         try run(target.appendingPathComponent("Contents/MacOS/SimpleScan").path,["--test"])
         old.removeObject(forKey:"SimplePrintManaged")
         precondition(old.write(to:plist,atomically:true))

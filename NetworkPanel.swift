@@ -40,6 +40,7 @@ final class ScanResolver:NSObject,NetServiceDelegate {
             for isWSD in (mode == "Auto" ? [false,true] : [mode == "WSD"]) {
                 do {
                     var endpoint = try ScanLink.address(input,wsd:isWSD)
+                    if isWSD && endpoint.url.path.lowercased().contains("/escl"), let host = endpoint.url.host { endpoint = try ScanLink.address(host,wsd:true) }
                     if isWSD && endpoint.url.path == "/" {
                         message = "Looking for WSD scanning…"
                         if let resolved = try? await endpoint.resolveWSD() { endpoint = resolved }
@@ -94,26 +95,31 @@ final class ScanResolver:NSObject,NetServiceDelegate {
 struct NetworkPanel:View {
     @ObservedObject var model:Studio
     @ObservedObject var direct:DirectScanner
-    var body:some View {
-        VStack(alignment:.leading,spacing:16) {
-            Text("Network scanner").font(.title2.weight(.semibold))
-            if let profile = direct.profile {
-                Text((profile.link.url.host ?? "")+" · "+profile.link.kind+" · "+(profile.feeder ? "Feeder" : "Flatbed")).foregroundStyle(.secondary)
+    private func sourceAddress(_ printer:Printer) -> String? {
+        if let host = URL(string:printer.address)?.host, ScanLink.local(host) { return host }
+        let matches = model.resolved.filter { Studio.matches(printer,$0.key) }
+        return matches.count == 1 ? matches.first?.value : nil
+    }
+    @ViewBuilder private func options(_ profile:ScanProfile) -> some View {
+        let source = profile.feeder ? "Feeder" : "Flatbed"
+        let host = profile.link.url.host ?? ""
+        Text([host,profile.link.kind,source].joined(separator:" · ")).foregroundStyle(.secondary)
                 Picker("Resolution",selection:$direct.dpi) {
                     ForEach(profile.resolutions,id:\.self) { Text("\($0) dpi").tag($0) }
                 }.disabled(direct.busy)
                 Picker("Color",selection:$direct.color) {
                     ForEach(profile.colors,id:\.self) { Text($0 == "RGB24" ? "Color" : $0 == "Grayscale8" ? "Grayscale" : "Black & white").tag($0) }
                 }.disabled(direct.busy)
-            } else {
-                if !model.resolved.isEmpty || !model.queues.isEmpty {
+
+    }
+    @ViewBuilder private var setup:some View {
+        if !model.resolved.isEmpty || !model.queues.isEmpty {
                     Menu("Choose a printer") {
                         ForEach(model.resolved.keys.sorted(),id:\.self) { label in
-                            Button(label) { direct.address = model.resolved[label] ?? ""; direct.method = "AirScan"; direct.connect() }
+                            Button(label) { direct.address = model.resolved[label] ?? ""; direct.method = "Auto"; direct.connect() }
                         }
                         ForEach(model.queues) { p in
-                            let host = URL(string:p.address)?.host ?? ""
-                            let address = ScanLink.local(host) ? host : model.resolved.first(where:{Studio.matches(p,$0.key)})?.value
+                            let address = sourceAddress(p)
                             Button(p.name+(address == nil ? " · Enter IP below" : "")) {
                                 direct.address = address ?? ""
                                 direct.method = "Auto"
@@ -127,7 +133,14 @@ struct NetworkPanel:View {
                     ForEach(["Auto","WSD","AirScan"],id:\.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented).disabled(direct.busy)
                 Text("Use the printer’s home network address. Choose WSD if AirScan is off.").font(.callout).foregroundStyle(.secondary)
-            }
+            
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("Network scanner").font(.title2.weight(.semibold))
+            if let profile = direct.profile {
+                options(profile)
+            } else { setup }
             if !direct.message.isEmpty { Text(direct.message).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 if direct.busy {
@@ -144,6 +157,14 @@ struct NetworkPanel:View {
                 }
             }
         }.padding(24).frame(width:400).glassPanel()
+        .onAppear {
+            guard direct.profile == nil, !direct.busy, direct.message.isEmpty else { return }
+            if direct.address.isEmpty {
+                let hosts = Set(model.queues.compactMap(sourceAddress))
+                if hosts.count == 1 { direct.address = hosts.first ?? "" }
+            }
+            if !direct.address.isEmpty { direct.connect() }
+        }
     }
 }
 
@@ -151,6 +172,7 @@ final class CropPDF:PDFView {
     var startPoint:NSPoint?
     var box = NSView()
     var commit:(CGRect)->Void = { _ in }
+    override func hitTest(_ point:NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func mouseDown(with event:NSEvent) {
         startPoint = convert(event.locationInWindow,from:nil)
         box.wantsLayer = true

@@ -40,9 +40,12 @@ struct Printer:Identifiable {
         default: return ""
         }
     }
+    var available:Bool {
+        !["Offline","Paused","Jobs paused"].contains(status) && options["printer-state"] != "5"
+    }
     var status:String {
         let reasons = options["printer-state-reasons"] ?? ""
-        if reasons.contains("offline") { return "Offline" }
+        if ["offline","not-connected","printer-unreachable","connecting-to-device","shutdown"].contains(where:{ reasons.contains($0) }) { return "Offline" }
         if options["printer-is-accepting-jobs"] == "false" { return "Jobs paused" }
         if reasons.contains("marker-supply-empty") { return "Replace ink or toner" }
         if reasons.contains("media-empty") { return "Out of paper" }
@@ -108,18 +111,23 @@ struct Format: Equatable {
     var landscape = false
     var paper = "Letter"
     var scale = 100.0
+    var perSheet = 1
+    func sheets(_ pages:Int, copies:Int, duplex:Bool) -> Int {
+        let capacity = perSheet * (duplex ? 2 : 1)
+        return ((pages + capacity - 1) / capacity) * copies
+    }
     var mono = false
     var custom = false
     var range = ""
     var parity = 0
     var reverse = false
     func selection(_ doc:PDFDocument) -> [Int] {
-        var ids = custom ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
-        if parity != 0 { ids = ids.filter { $0 % 2 == parity - 1 } }
+        var ids = (custom || parity == 3) ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
+        if parity == 1 || parity == 2 { ids = ids.filter { $0 % 2 == parity - 1 } }
         if reverse { ids.reverse() }
         return ids
     }
-    func render(_ doc:PDFDocument) -> PDFDocument? {
+    func render(_ doc:PDFDocument) -> Data? {
         let ids = selection(doc)
         guard !ids.isEmpty else { return nil }
         let size = paper == "Letter" ? CGSize(width:612,height:792) : CGSize(width:595,height:842)
@@ -127,26 +135,71 @@ struct Format: Equatable {
         let data = NSMutableData()
         guard let sink = CGDataConsumer(data:data as CFMutableData),
               let ctx = CGContext(consumer:sink,mediaBox:&rect,nil) else { return nil }
-        for id in ids {
-            guard let page = doc.page(at:id)?.pageRef else { return nil }
-            ctx.beginPDFPage(nil)
-            let area = rect.insetBy(dx:rect.width*(100-scale)/200,dy:rect.height*(100-scale)/200)
+        let short = Int(Double(perSheet).squareRoot())
+        let long = perSheet / short
+        let columns = landscape ? long : short
+        let rows = landscape ? short : long
+        let width = rect.width / CGFloat(columns)
+        let height = rect.height / CGFloat(rows)
+        for (index,id) in ids.enumerated() {
+            guard !Task.isCancelled, let page = doc.page(at:id)?.pageRef else { return nil }
+            let slot = index % perSheet
+            if slot == 0 { ctx.beginPDFPage(nil) }
+            let cell = CGRect(x:CGFloat(slot % columns)*width,y:CGFloat(rows-1-slot/columns)*height,width:width,height:height)
+            let area = cell.insetBy(dx:width*(100-scale)/200,dy:height*(100-scale)/200)
+            ctx.saveGState()
+            ctx.clip(to:cell)
             ctx.concatenate(page.getDrawingTransform(.cropBox,rect:area,rotate:0,preserveAspectRatio:true))
             ctx.clip(to:page.getBoxRect(.cropBox))
             ctx.drawPDFPage(page)
-            ctx.endPDFPage()
+            ctx.restoreGState()
+            if slot == perSheet-1 || index == ids.count-1 { ctx.endPDFPage() }
         }
         ctx.closePDF()
-        return PDFDocument(data:data as Data)
+        return data as Data
     }
 }
 struct Preview: NSViewRepresentable {
     let doc: PDFDocument
+    final class Coordinator:NSObject {
+        weak var view:PDFView?
+        let badge = NSTextField(labelWithString:"")
+        var hide:DispatchWorkItem?
+        @objc func scrolled(_ note:Notification) {
+            guard let view, let doc = view.document, let page = view.currentPage else { return }
+            let index = doc.index(for:page)
+            guard index < doc.pageCount else { return }
+            badge.stringValue = "  Page \(index+1) of \(doc.pageCount)  "
+            badge.isHidden = false
+            hide?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.badge.isHidden = true }
+            hide = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.5,execute:work)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context:Context) -> PDFView {
         let view = PDFView()
         view.displayMode = .singlePageContinuous
         view.backgroundColor = .clear
         view.pageBreakMargins = NSEdgeInsets(top:12,left:14,bottom:12,right:14)
+        let c = context.coordinator
+        c.view = view
+        let badge = c.badge
+        badge.isHidden = true
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.74).cgColor
+        badge.layer?.cornerRadius = 10
+        badge.textColor = .white
+        badge.font = .monospacedDigitSystemFont(ofSize:13,weight:.medium)
+        view.addSubview(badge)
+        NSLayoutConstraint.activate([badge.centerXAnchor.constraint(equalTo:view.centerXAnchor),badge.topAnchor.constraint(equalTo:view.topAnchor,constant:18),badge.heightAnchor.constraint(equalToConstant:22)])
+        NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:.PDFViewPageChanged,object:view)
+        if let clip = view.subviews.compactMap({$0 as? NSScrollView}).first?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:NSView.boundsDidChangeNotification,object:clip)
+        }
         return view
     }
     func updateNSView(_ view:PDFView,context:Context) {
@@ -158,6 +211,8 @@ struct Preview: NSViewRepresentable {
 }
 struct Destination: View {
     @Binding var name:String
+    var readiness:(Bool)->Void = { _ in }
+    @State var showing = false
     @State var devices = [Printer]()
     @State var loaded = false
     @State var refreshing = false
@@ -169,15 +224,50 @@ struct Destination: View {
                 Button(action:reload) { Image(systemName:"arrow.clockwise") }
                     .buttonStyle(.borderless).help("Refresh printers").disabled(refreshing)
             }
-            Picker("Destination",selection:$name) {
-                Text("Choose a printer").tag("")
-                if !name.isEmpty && !devices.contains(where:{$0.id == name}) {
-                    Text(loaded ? "Printer unavailable" : "Loading…").tag(name)
-                }
-                ForEach(devices) { device in
-                    Text(title(device)).tag(device.id)
-                }
-            }.labelsHidden().frame(maxWidth:.infinity)
+            Button {
+                showing = true
+                reload()
+            } label: {
+                HStack {
+                    Image(systemName:"printer")
+                    Text(devices.first(where:{$0.id == name}).map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
+                        .lineLimit(2)
+                    Spacer()
+                    Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                }.padding(5).contentShape(Rectangle())
+            }.popover(isPresented:$showing) {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        Text("Choose a printer").font(.headline)
+                        Spacer()
+                        Button("Refresh",action:reload).disabled(refreshing)
+                    }
+                    if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
+                    ScrollView {
+                        VStack(spacing:2) {
+                            ForEach(devices) { p in
+                                Button {
+                                    name = p.id
+                                    readiness(p.available)
+                                    showing = false
+                                } label: {
+                                    HStack(spacing:12) {
+                                        if let icon = p.icon {
+                                            Image(nsImage:icon).resizable().scaledToFit().frame(width:32,height:32)
+                                        } else { Image(systemName:"printer").frame(width:32) }
+                                        VStack(alignment:.leading) {
+                                            Text(title(p))
+                                            Text([p.connection,p.status].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if name == p.id { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
+                                    }.padding(9).contentShape(Rectangle())
+                                }.buttonStyle(.plain).disabled(!p.available || refreshing)
+                            }
+                        }
+                    }.frame(height:min(320,CGFloat(devices.count)*66))
+                }.padding(18).frame(width:340)
+            }
             if let p = devices.first(where:{$0.id == name}) {
                 HStack {
                     if let icon = p.icon {
@@ -205,6 +295,7 @@ struct Destination: View {
         DispatchQueue.global().async {
             let found = printers()
             DispatchQueue.main.async {
+                readiness(found.contains { $0.id == name && $0.available })
                 devices = found
                 loaded = true
                 refreshing = false
@@ -223,10 +314,16 @@ extension View {
 }
 struct Job: View {
     let source:PDFDocument
+    let bytes:Data
     let close:()->Void
     @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
     @State var format = Format()
-    @State var copies = 1
+    @State var quantity = "1"
+    var copies:Int { guard let n = Int(quantity), (1...99).contains(n) else { return 0 }; return n }
+    @State var ready = false
+    @State var rendered:Format?
+    @State var output:Data?
+    var layout:Format { var value = format; value.mono = false; return value }
     @State var twoSided = false
     @State var flip = FlipEdge.automatic
     @State var quality = 0
@@ -239,25 +336,36 @@ struct Job: View {
     var body:some View {
         HStack(spacing:16) {
             Group {
-                if let result {
+                if rendered != layout {
+                    ProgressView("Preparing preview…")
+                } else if let result {
                     Preview(doc:result).saturation(format.mono ? 0 : 1)
                 } else {
-                    Text(format.parity != 0 ? "No matching pages. Check Pages and Advanced → Include." : "Enter pages from 1 to \(source.pageCount)").foregroundStyle(.secondary)
+                    Text(format.parity != 3 ? "No matching pages. Check Pages." : "Enter pages from 1 to \(source.pageCount)").foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             VStack(alignment:.leading,spacing:16) {
                 Label("Print",systemImage:"printer").font(.title2.weight(.semibold))
                 ScrollView {
                     VStack(alignment:.leading,spacing:19) {
-                        Destination(name:$name)
-                        Picker("Pages",selection:$format.custom) {
-                            Text("All (\(source.pageCount))").tag(false)
-                            Text("Custom").tag(true)
+                        Destination(name:$name,readiness:{ ready = $0 })
+                        Picker("Pages",selection:$format.parity) {
+                            Text("All (\(source.pageCount))").tag(0)
+                            Text("Odd pages").tag(1)
+                            Text("Even pages").tag(2)
+                            Text("Custom").tag(3)
                         }
-                        if format.custom {
+                        if format.parity == 3 {
                             TextField("1–3, 5",text:$format.range).accessibilityLabel("Page range")
                         }
-                        Stepper("Copies     \(copies)",value:$copies,in:1...99)
+                        HStack {
+                            Text("Copies")
+                            Spacer()
+                            Button { quantity = String(max(1,copies-1)) } label: { Image(systemName:"minus") }.disabled(copies <= 1).accessibilityLabel("Fewer copies")
+                            TextField("1",text:$quantity).frame(width:50).multilineTextAlignment(.center).accessibilityLabel("Copies")
+                            Button { quantity = String(min(99,copies+1)) } label: { Image(systemName:"plus") }.disabled(copies >= 99).accessibilityLabel("More copies")
+                        }
+                        if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
                         Picker("Layout",selection:$format.landscape) {
                             Text("Portrait").tag(false)
@@ -266,7 +374,7 @@ struct Job: View {
                         Picker("Color",selection:$format.mono) {
                             Text("Color").tag(false)
                             Text("Black & white").tag(true)
-                        }
+                        }.pickerStyle(.segmented)
                         Picker("Sides",selection:$twoSided) {
                             Text("One-sided").tag(false)
                             Text("Two-sided").tag(true)
@@ -290,17 +398,36 @@ struct Job: View {
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 HStack {
-                    let count = (result?.pageCount ?? 0)*copies
-                    Text("\(count) \(count == 1 ? "page" : "pages")").foregroundStyle(.secondary)
+                    let count = format.selection(source).count
+                    let total = count * copies
+                    let sheets = format.sheets(count,copies:copies,duplex:twoSided)
+                    VStack(alignment:.leading) {
+                        Text("\(sheets) \(sheets == 1 ? "sheet" : "sheets")")
+                        Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
                     Button(busy ? "Sending…" : "Print",action:submit)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(name.isEmpty || result == nil)
+                        .disabled(!ready || copies == 0 || rendered != layout || result == nil)
                 }.controlSize(.large)
             }.padding(22).frame(width:350).glassPanel().disabled(busy)
         }.padding(16).background(.thinMaterial)
-        .onChange(of:format,initial:true) { _, _ in result = format.render(source) }
+         .task(id:layout) {
+            let plan = layout
+            let input = bytes
+            if rendered != nil { try? await Task.sleep(nanoseconds:80_000_000) }
+            guard !Task.isCancelled else { return }
+            let task = Task.detached(priority:.userInitiated) { () -> Data? in
+                guard let doc = PDFDocument(data:input) else { return nil }
+                return plan.render(doc)
+            }
+            let data = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
+            guard !Task.isCancelled else { return }
+            output = data
+            result = data.flatMap { PDFDocument(data:$0) }
+            rendered = plan
+        }
     }
     private var advanced:some View {
         VStack(alignment:.leading,spacing:16) {
@@ -313,24 +440,28 @@ struct Job: View {
                 Text("US Letter").tag("Letter")
                 Text("A4").tag("A4")
             }
-            Slider(value:$format.scale,in:25...100,step:5) { Text("Scale  \(Int(format.scale))%") }
+            Picker("Pages per sheet",selection:$format.perSheet) {
+                ForEach([1,2,4,6,9,16],id:\.self) { n in Text("\(n)").tag(n) }
+            }
+            HStack {
+                Text("Scale")
+                Slider(value:$format.scale,in:10...200,step:1).accessibilityLabel("Scale")
+                Text("\(Int(format.scale))%").monospacedDigit()
+                Button("Fit") { format.scale = 100 }
+            }
+            if format.scale > 100 { Text("Enlarging can crop the edges.").font(.caption) }
             Picker("Quality",selection:$quality) {
                 Text("Printer default").tag(0)
                 Text("Draft").tag(3)
                 Text("Normal").tag(4)
                 Text("High").tag(5)
             }
-            Picker("Include",selection:$format.parity) {
-                Text("All selected pages").tag(0)
-                Text("Odd pages only").tag(1)
-                Text("Even pages only").tag(2)
-            }
             Toggle("Reverse page order",isOn:$format.reverse)
             Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
         }
     }
     func submit() {
-        guard let data = result?.dataRepresentation(), !name.isEmpty, name.lowercased() != "simpleprint" else { return }
+        guard ready, copies > 0, rendered == layout, let data = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
         let queue = name
         var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
@@ -341,7 +472,7 @@ struct Job: View {
         busy = true
         DispatchQueue.global().async {
             do {
-                guard printers().contains(where:{$0.id == queue}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
+                guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
@@ -401,6 +532,8 @@ struct SettingsPane:View {
 }
 final class Receiver {
     var data = Data()
+    var announced = false
+    var panel:NSWindow?
     let connection:NWConnection
     init(_ c:NWConnection) { connection = c }
     func start() {
@@ -408,21 +541,26 @@ final class Receiver {
         read()
     }
     func read() {
-        connection.receive(minimumIncompleteLength:1,maximumLength:65536) { [self] chunk,_,done,err in
+        connection.receive(minimumIncompleteLength:1,maximumLength:262144) { [self] chunk,_,done,err in
             if let chunk { data.append(chunk) }
+            if !announced && data.starts(with:Data("%PDF-".utf8)) {
+                announced = true
+                DispatchQueue.main.async { [self] in panel = app.beginJob() }
+            }
             if done && data.isEmpty { connection.cancel(); return }
             if err != nil || data.count > 128*1024*1024 {
                 connection.cancel()
-                DispatchQueue.main.async { app.alert("Couldn’t receive the document. Try a smaller file (up to 128 MB).") }
+                DispatchQueue.main.async { [self] in panel?.close(); app.alert("Couldn’t receive the document. Try a smaller file (up to 128 MB).") }
             } else if done {
                 connection.cancel()
                 DispatchQueue.main.async { [self] in
                     guard data.starts(with:Data("%PDF-".utf8)), let doc = PDFDocument(data:data),
                           doc.pageCount > 0, !doc.isLocked else {
+                        panel?.close()
                         app.alert("SimplePrint needs an unlocked PDF. Check your source document.")
                         return
                     }
-                    app.show(doc)
+                    if let panel, panel.isVisible { app.show(doc,data,in:panel) }
                 }
             } else { read() }
         }
@@ -460,13 +598,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         w.setContentSize(w.contentView!.fittingSize)
         present(w)
     }
-    func show(_ doc:PDFDocument) {
+    func beginJob() -> NSWindow {
         let w = window("SimplePrint")
         w.styleMask.insert(.resizable)
-        w.contentView = NSHostingView(rootView:Job(source:doc,close:{ [weak w] in w?.close() }))
+        w.contentView = NSHostingView(rootView:ProgressView("Receiving document…").frame(maxWidth:.infinity,maxHeight:.infinity))
         w.contentMinSize = NSSize(width:740,height:510)
         w.setContentSize(NSSize(width:960,height:650))
         present(w)
+        return w
+    }
+    func show(_ doc:PDFDocument,_ bytes:Data,in w:NSWindow) {
+        w.contentView = NSHostingView(rootView:Job(source:doc,bytes:bytes,close:{ [weak w] in w?.close() }))
     }
     func window(_ title:String) -> NSWindow {
         let w = NSWindow(contentRect:.zero,styleMask:[.titled,.closable],backing:.buffered,defer:false)
@@ -524,8 +666,17 @@ if CommandLine.arguments.contains("--test") {
     f.landscape = true
     f.custom = true
     f.range = "2"
-    let pdf = f.render(PDFDocument(data:doc.dataRepresentation()!)!)!
+    let pdf = PDFDocument(data:f.render(PDFDocument(data:doc.dataRepresentation()!)!)!)!
     precondition(pdf.pageCount == 1 && pdf.page(at:0)!.bounds(for:.mediaBox).width == 792)
+    f = Format()
+    f.perSheet = 2
+    f.scale = 125
+    precondition(f.sheets(5,copies:3,duplex:true) == 6)
+    precondition(f.sheets(5,copies:3,duplex:false) == 9)
+    precondition(PDFDocument(data:f.render(PDFDocument(data:doc.dataRepresentation()!)!)!)?.pageCount == 1)
+    precondition(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
+    precondition(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
+    precondition(usb.available)
     exit(0)
 }
 let app = App()

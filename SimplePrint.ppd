@@ -1,6 +1,7 @@
 *PPD-Adobe: "4.3"
 *FormatVersion: "4.3"
-*FileVersion: "1.0"
+*FileVersion: "1.1"
+*APPrinterIconPath: "/Applications/SimplePrint.app/Contents/Resources/AppIcon.icns"
 *LanguageVersion: English
 *LanguageEncoding: ISOLatin1
 *PCFileName: "SIMPLE.PPD"

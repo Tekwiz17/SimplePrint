@@ -19,4 +19,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v0.2.0-build.$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" SimplePrint.zip SHA256SUMS --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
+          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."

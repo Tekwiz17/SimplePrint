@@ -2,7 +2,7 @@ set -eu
 app=SimplePrint.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
-cp SimplePrint.ppd "$app/Contents/Resources/"
+cp LICENSE SimplePrint.ppd "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.2.0" "$app/Contents/Info.plist"
 swift Icon.swift

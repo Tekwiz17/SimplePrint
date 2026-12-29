@@ -74,4 +74,8 @@ SimplePrint prepares a spare window in memory and reuses incoming PDFs for uncha
 
 ## Build
 
-With Xcode 26 selected, run `bash build.sh` from the repository root. Each push to main builds both architectures, verifies the signature, runs PDF and printer tests and publishes a ZIP and SHA-256 checksum. MIT licensed.
+With Xcode 26 selected, run `bash build.sh` from the repository root. Each push to main builds both architectures, verifies the signature, runs PDF and printer tests and publishes a ZIP and SHA-256 checksum.
+
+## License
+
+Copyright © 2026 Tekwiz17. SimplePrint is distributed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only), without warranty. Each release includes the corresponding source code.

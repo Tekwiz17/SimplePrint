@@ -130,9 +130,10 @@ struct SettingsPane:View {
                     Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:76,height:76)
                     VStack(alignment:.leading) {
                         Text("SimplePrint").font(.title2.bold())
-                        Text("Version "+version+" · MIT License").foregroundStyle(.secondary)
+                        Text("Version "+version+" · AGPLv3").foregroundStyle(.secondary)
                     }
                 }
+                Link("GNU Affero General Public License v3",destination:URL(string:repo+"/blob/main/LICENSE")!)
                 Link("Source code",destination:URL(string:repo)!)
                 Link("Report an issue",destination:URL(string:repo+"/issues")!)
             }

@@ -232,6 +232,12 @@ if CommandLine.arguments.contains("--test") {
         precondition(Candidate.endpoint(invalid) == nil)
     }
     precondition(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
+    precondition(DriverRecord.catalog.count == 10)
+    let epson = DriverRecord.match("EPSON ET-2850 Series")!
+    precondition(DriverRecord.match("EPSON ET-2850U") == nil)
+    precondition(epson.installed("id EPSON ET-2850 Series").count == 1)
+    precondition(epson.offers("* Label: EPSON Printer Drivers-1.0\n* Label: HP Printer Drivers-1.0\n* Label: macOS Update").count == 1)
+    precondition(epson.offers("* Label: Epson ET-3850 Printer Driver\n* Label: Epson Firmware").isEmpty)
     exit(0)
 }
 let app = App()

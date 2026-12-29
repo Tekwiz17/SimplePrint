@@ -1,0 +1,42 @@
+[
+  {
+    "brand": "Epson",
+    "model": "ET-2850"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-2800"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-3850"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-4850"
+  },
+  {
+    "brand": "Canon",
+    "model": "TS3522"
+  },
+  {
+    "brand": "Canon",
+    "model": "TR4720"
+  },
+  {
+    "brand": "Brother",
+    "model": "HL-L2350DW"
+  },
+  {
+    "brand": "Brother",
+    "model": "MFC-L2710DW"
+  },
+  {
+    "brand": "HP",
+    "model": "OfficeJet Pro 9015e"
+  },
+  {
+    "brand": "HP",
+    "model": "ENVY 6055e"
+  }
+]

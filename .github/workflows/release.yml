@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  statuses: write
 concurrency:
   group: simpleprint-release
   cancel-in-progress: false
@@ -16,6 +17,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Link build to commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Choose next patch version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,10 +39,11 @@ jobs:
           tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
           gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
-      - name: Clean up original 0.2.0 release titles
-        if: env.VERSION == '0.2.1'
+      - name: Report build result
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
         run: |
-          gh release edit v0.2.0-build.9-1 --title "SimplePrint v0.2.0 (original MIT release)"
-          gh release edit v0.2.0-build.10-1 --title "SimplePrint v0.2.0 (AGPLv3)"
+          if [ "$RESULT" != success ]; then RESULT=failure; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="SimplePrint v$VERSION"

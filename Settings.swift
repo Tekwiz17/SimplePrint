@@ -20,6 +20,7 @@ enum Pane:String,CaseIterable {
 }
 
 struct SettingsPane:View {
+    @StateObject private var driverStore = DriverStore()
     @State var pending = needsUpdate()
     @AppStorage("printer") var name = ""
     @AppStorage("mono") var mono = false
@@ -99,7 +100,10 @@ struct SettingsPane:View {
     @ViewBuilder var content:some View {
         switch current {
         case .general: general
-        case .printers,.drivers: inventory
+        case .printers: inventory
+        case .drivers:
+            LibraryPane(printers:list,store:driverStore)
+            inventory
         case .add:
             Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,finish:{
                 refreshID = UUID()

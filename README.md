@@ -4,9 +4,15 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
+## Presets and Quick Print
+
+In a print window, choose **Presets → Save Current Settings**. Presets capture paper, layout, color, scale, pages per sheet, ink saving, quality, duplex and binding. Select a name to preview it, or **Quick Print to Selected Printer → Print with …** to send immediately. Both paths retain this job’s copies, range, exclusions, blank pages setting, ordering and collation. Applying a preset resets driver-specific options.
+
+In **Settings → Presets**, assign a default to each printer. A named assignment wins over remembered settings, then General supplies the fallback. Export All saves a JSON file without documents, queue identifiers or printer assignments. Import skips identical entries and rejects conflicting names or invalid files without partial changes.
+
 ## Settings
 
-Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves paper, color and duplex after successful submission. My Printers lets you choose a preferred queue without changing the Mac’s default.
+Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves the last successful submission separately for each printer. My Printers lets you choose a preferred queue without changing the Mac’s default.
 
 Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes through CUPS. Allow local network access when requested. Select a trusted network printer or enter its IP address or full IPP URL. Confirm to install a system-wide IPP Everywhere queue. A bare address uses /ipp/print. USB setup lets you choose among matching installed drivers. SimplePrint checks the driver and the USB connection again before installation. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates checks the public GitHub release feed on demand. Daily checks are opt-in and run only while SimplePrint is open.
 

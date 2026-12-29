@@ -347,6 +347,56 @@ struct Job: View {
             .disabled(change < 0 ? copies <= 1 : copies >= 99)
             .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
     }
+    @ObservedObject private var library = StyleLibrary.shared
+    @State private var saving = false
+    @State private var draft = ""
+    @State private var warning = ""
+    private var style:PrintStyle { PrintStyle(format,duplex:twoSided,edge:flip,quality:quality) }
+    private func apply(_ preset:PrintStyle) {
+        guard preset.valid else { return }
+        format = preset.applying(to:format)
+        twoSided = preset.duplex
+        flip = FlipEdge(rawValue:preset.edge) ?? .automatic
+        quality = preset.quality
+        selections = [:]
+        error = ""
+    }
+    private var presetMenu:some View {
+        Menu {
+            ForEach(library.data.entries) { item in
+                Button(item.name) { apply(item.style) }
+            }
+            if !library.data.entries.isEmpty {
+                Divider()
+                Menu("Quick Print to Selected Printer") {
+                    ForEach(library.data.entries) { item in
+                        Button("Print with "+item.name) { submit(quick:item.style) }
+                    }
+                }.disabled(!ready || scanning || copies == 0 || result == nil || rendered != layout)
+            }
+            Divider()
+            Button("Save Current Settings…") { draft = ""; warning = ""; saving = true }
+            Button("Use General Defaults") { apply(PrintStyle(.preferred(),duplex:UserDefaults.standard.bool(forKey:"duplex"))) }
+        } label: { Label("Presets",systemImage:"slider.horizontal.3") }
+        .fixedSize()
+        .popover(isPresented:$saving) {
+            VStack(alignment:.leading,spacing:12) {
+                Text("Save preset").font(.headline)
+                TextField("Preset name",text:$draft)
+                Text(style.summary).font(.callout).foregroundStyle(.secondary)
+                Text("Excludes copies, page edits and printer-specific options.").font(.caption)
+                if !warning.isEmpty { Text(warning).foregroundStyle(.red) }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { saving = false }.keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        do { try library.data.insert(draft,style); saving = false }
+                        catch { warning = error.localizedDescription }
+                    }.keyboardShortcut(.defaultAction)
+                }
+            }.padding(18).frame(width:300)
+        }
+    }
     let source:PDFDocument
     let bytes:Data
     let close:()->Void
@@ -375,6 +425,7 @@ struct Job: View {
                 HStack {
                     Text("Print").font(.title2.weight(.semibold))
                     Spacer()
+                    presetMenu
                     Button { app.settings() } label: { Image(systemName:"gearshape").frame(width:26,height:26) }
                         .buttonStyle(.plain).help("Settings (⌘,)").accessibilityLabel("Settings")
                         .keyboardShortcut(",",modifiers:.command)
@@ -441,13 +492,17 @@ struct Job: View {
                         .keyboardShortcut("s",modifiers:.command)
                         .disabled(scanning || rendered != layout || output == nil)
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
-                    Button(busy ? "Sending…" : "Print",action:submit)
+                    Button(busy ? "Sending…" : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
                 }.controlSize(.large)
             }.padding(22).frame(width:368).glassPanel().disabled(busy)
         }.padding(16).background(.thinMaterial)
-         .onChange(of:name) { _,_ in selections = [:]; quality = 0; error = "" }
+         .onChange(of:name,initial:true) { _,queue in
+            let defaults = UserDefaults.standard
+            apply(library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) ??
+                  PrintStyle(.preferred(),duplex:defaults.bool(forKey:"duplex")))
+        }
         .task(id:layout) {
             let plan = layout
             let input = bytes
@@ -529,32 +584,39 @@ struct Job: View {
             DispatchQueue.main.async { busy = false }
         }
     }
-    func submit() {
-        guard !scanning, ready, copies > 0, rendered == layout, let data = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
+    func submit(quick:PrintStyle? = nil) {
+        guard !busy, !scanning, ready, copies > 0, rendered == layout, let existing = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
         let queue = name
+        let chosen = quick ?? style
+        guard chosen.valid else { return }
+        let format = chosen.applying(to:self.format)
+        let duplex = (FlipEdge(rawValue:chosen.edge) ?? .automatic).sides(twoSided:chosen.duplex,landscape:chosen.landscape)
+        let quality = chosen.quality
+        let input = bytes
+        let rememberJob = UserDefaults.standard.bool(forKey:"remember")
         var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
                     "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
         if quality != 0 { args += ["-o","print-quality="+String(quality)] }
         if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
-        let selectedOptions = selections
+        let selectedOptions = quick == nil ? selections : [:]
         let arguments = args
         busy = true
         DispatchQueue.global().async {
             do {
                 guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
+                let data:Data
+                if quick != nil {
+                    guard let pdf = PDFDocument(data:input),let renderedPDF = format.render(pdf) else { throw Failure("Couldn’t prepare the preset.") }
+                    data = renderedPDF
+                } else { data = existing }
                 let additional = selectedOptions.isEmpty ? [] : try DeviceOption.arguments(selectedOptions,from:DeviceOption.read(queue))
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
                 try run("/usr/bin/lp",arguments+additional+[file.path])
                 DispatchQueue.main.async {
-                    let prefs = UserDefaults.standard
-                    if prefs.bool(forKey:"remember") {
-                        prefs.set(format.mono,forKey:"mono")
-                        prefs.set(format.paper,forKey:"paper")
-                        prefs.set(twoSided,forKey:"duplex")
-                    }
+                    if rememberJob && UserDefaults.standard.bool(forKey:"remember") { library.data.recent[queue] = chosen }
                     close()
                 }
             } catch {

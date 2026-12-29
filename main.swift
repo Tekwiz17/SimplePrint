@@ -297,6 +297,31 @@ if CommandLine.arguments.contains("--test") {
     }
     precondition(Manufacturer.driverPayload("Library/Printers/PPDs/Contents/Resources/example.ppd.gz"))
     precondition(!Manufacturer.driverPayload("Applications/Utilities/Firmware.app"))
+    var collection = StyleData()
+    var standardFormat = Format()
+    standardFormat.mono = true
+    standardFormat.perSheet = 2
+    let school = PrintStyle(standardFormat,duplex:true,edge:.short,quality:3)
+    try collection.insert("School",school)
+    var restored = StyleData()
+    let saved = try JSONEncoder().encode(collection.entries)
+    try restored.merge(saved)
+    try restored.merge(saved)
+    precondition(restored.entries.count == 1 && restored.entries[0].style == school)
+    restored.defaults["Office"] = restored.entries[0].id
+    restored.recent["Office"] = PrintStyle(Format(),duplex:false)
+    precondition(restored.preferred("Office",remember:true) == school)
+    precondition(restored.preferred("Home",remember:true) == nil)
+    restored.delete(restored.entries[0].id)
+    precondition(restored.defaults.isEmpty && restored.preferred("Office",remember:false) == nil)
+    var bad = school
+    bad.perSheet = 0
+    let corrupt = try JSONEncoder().encode([collection.entries[0],SavedStyle(name:"Bad",style:bad)])
+    precondition((try? restored.merge(corrupt)) == nil && restored.entries.isEmpty)
+    var manual = Format()
+    manual.edits.overrides[0] = false
+    precondition(school.applying(to:manual).selection(doc) == [1])
+    precondition(school.applying(to:Format()).selection(doc) == [0,1])
     exit(0)
 }
 let app = App()

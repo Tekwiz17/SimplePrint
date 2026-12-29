@@ -5,9 +5,10 @@ import Network
 import ServiceManagement
 
 enum Pane:String,CaseIterable {
-    case general = "General", printers = "My Printers", add = "Add Printer", drivers = "Drivers", diagnostics = "Diagnostics", updates = "Updates", about = "About"
+    case general = "General", presets = "Presets", printers = "My Printers", add = "Add Printer", drivers = "Drivers", diagnostics = "Diagnostics", updates = "Updates", about = "About"
     var symbol:String {
         switch self {
+        case .presets: return "slider.horizontal.3"
         case .general: return "gearshape"
         case .printers: return "printer"
         case .add: return "plus.circle"
@@ -40,14 +41,14 @@ struct SettingsPane:View {
     @State var count:[String:Int] = [:]
     @State var refreshed:Date?
     @State var refreshID = UUID()
-    let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.0"
+    let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.3.0"
     let repo = "https://github.com/Tekwiz17/SimplePrint"
     var current:Pane { pane ?? .general }
     var body:some View {
         NavigationSplitView {
             List(selection:$pane) {
                 Section("SimplePrint") {
-                    ForEach([Pane.general,.printers,.add,.drivers,.diagnostics],id:\.self) { item in
+                    ForEach([Pane.general,.presets,.printers,.add,.drivers,.diagnostics],id:\.self) { item in
                         Label(item.rawValue,systemImage:item.symbol).tag(item)
                     }
                 }
@@ -105,6 +106,7 @@ struct SettingsPane:View {
     @ViewBuilder var content:some View {
         switch current {
         case .general: general
+        case .presets: PresetSettings(printers:list)
         case .printers: inventory
         case .drivers:
             LibraryPane(printers:list,store:driverStore,addPrinter:{ pane = .add })
@@ -206,7 +208,7 @@ struct SettingsPane:View {
             Toggle("Two-sided by default",isOn:$duplex).toggleStyle(.switch)
             Toggle("Remember print settings",isOn:$remember).toggleStyle(.switch)
         } header: { Text("Preferences") } footer: {
-            Text("Remember updates color, paper and sides after a job is sent. Closing Settings keeps SimplePrint running.")
+            Text("Remember saves print preferences separately for each printer. Assign a default in Presets. Closing Settings keeps SimplePrint running.")
         }
     }
 

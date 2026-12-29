@@ -8,7 +8,7 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 1. Install **SimplePrint.app** from SimplePrint.zip. From SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). The first click sets up the bundled scanner in **~/Applications** for your account and launches it. No second download.
 2. Use USB or connect your Mac and scanner to the same home network. Allow Local Network access. The scanner picker labels matches from SimplePrint’s network printer list. Printing support alone does not guarantee a network scanner. Open **Scan**, choose the device and use its detailed controls for resolution and scan area where available.
-3. Originals stay in **Pictures/SimpleScan**. Use the folder button to find them. **Add Files** accepts PDFs and images even without a scanner.
+3. Originals stay in **Pictures/SimpleScan**. Use the folder button to find them. **Add PDF or Image** lets you combine existing files with scans in one PDF. Review appears after you add the first page. If the scanner is missing, compare the printer list with the scanner services found on your home network and click **Search Again**.
 4. In **Review**, drag pages into order, rotate or remove pages, then choose **Save PDF** (⌘S). Removing a page leaves the original file intact.
 
 After setup you can quit SimplePrint and launch SimpleScan from Finder (Go → Go to Folder → `~/Applications`), Spotlight, Launchpad where available, or Apps on macOS 26. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**. Indexing can take time.

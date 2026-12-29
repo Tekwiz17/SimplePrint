@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 import Quartz
 import ImageCaptureCore
 import UniformTypeIdentifiers
@@ -66,17 +67,51 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         let name = scanner.name ?? "Scanner"
         if String(describing:scanner.transportType).lowercased().contains("usb") { return name+" · USB" }
         let linked = queues.filter { p in
+            guard p.connection != "USB" else { return false }
             let found = candidates(p)
             return found.count == 1 && found.first === scanner
         }
         if linked.count == 1, let p = linked.first { return p.name+" · SimplePrint" }
         return name
     }
+    @Published private var advertised = [String:Set<String>]()
+    @Published private var denied = Set<String>()
+    private var searches = [NWBrowser]()
+    var services:[String] { Set(advertised.values.flatMap { $0 }).sorted() }
+    var networkBlocked:Bool { !denied.isEmpty }
+    private func findNetworkScanners() {
+        searches.forEach { $0.cancel() }
+        searches.removeAll()
+        advertised = [:]
+        denied = []
+        for kind in ["_uscan._tcp","_uscans._tcp","_scanner._tcp"] {
+            let search = NWBrowser(for:.bonjour(type:kind,domain:"local."),using:.tcp)
+            search.browseResultsChangedHandler = { [weak self,weak search] results,_ in
+                guard let self, let search, self.searches.contains(where:{ $0 === search }) else { return }
+                self.advertised[kind] = Set(results.compactMap { item -> String? in
+                    if case let .service(name,_,_,_) = item.endpoint { return name }
+                    return nil
+                })
+            }
+            search.stateUpdateHandler = { [weak self,weak search] state in
+                guard let self, let search, self.searches.contains(where:{ $0 === search }) else { return }
+                switch state {
+                case .waiting(.dns(let code)), .failed(.dns(let code)):
+                    if code == -65570 { self.denied.insert(kind) }
+                case .ready: self.denied.remove(kind)
+                default: break
+                }
+            }
+            searches.append(search)
+            search.start(queue:.main)
+        }
+    }
     func refreshQueues() {
+        findNetworkScanners()
         refreshTask?.cancel()
         looking = true
         refreshTask = Task {
-            let found = await Task.detached(priority:.utility) { printers().filter { $0.connection == "Network" } }.value
+            let found = await Task.detached(priority:.utility) { printers() }.value
             guard !Task.isCancelled else { return }
             await MainActor.run { self.queues = found }
             try? await Task.sleep(nanoseconds:3_000_000_000)
@@ -105,7 +140,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         do { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
         catch { warning = error.localizedDescription; return }
         browser.delegate = self
-        browser.browsedDeviceTypeMask = ICDeviceTypeMask(rawValue:ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.shared.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue)!
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(rawValue:ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.remote.rawValue)!
         refreshQueues()
         browser.start()
     }
@@ -190,6 +225,34 @@ struct Review: NSViewRepresentable {
     func updateNSView(_ view:PDFView,context:Context) {}
 }
 
+struct ScannerHelp:View {
+    @ObservedObject var model:Studio
+    var body:some View {
+        VStack(spacing:10) {
+            Text("Keep your Mac and printer on the same home network. Allow SimpleScan to access your local network.")
+            if !model.queues.isEmpty {
+                Text("Printers in SimplePrint").font(.headline)
+                ScrollView {
+                    ForEach(model.queues) { printer in
+                        HStack {
+                            Text(printer.name).lineLimit(2)
+                            Spacer()
+                            Text(printer.connection == "USB" ? "USB queue" : "Print queue").foregroundStyle(.secondary)
+                        }
+                    }
+                }.frame(height:min(84,CGFloat(model.queues.count)*26))
+            }
+            if !model.services.isEmpty {
+                Text("Scanner services on your network").font(.headline)
+                Text(model.services.joined(separator:", ")).lineLimit(3)
+                Text("macOS hasn’t made these scanners available yet. Check Printers & Scanners for an Open Scanner button or install the manufacturer’s scanner driver.")
+            } else if !model.looking && !model.networkBlocked {
+                Text("No scanner service found. Wake the printer and check that network scanning is enabled.")
+            }
+        }.frame(maxWidth:420)
+    }
+}
+
 struct Workspace: View {
     @ObservedObject var model:Studio
     var body:some View {
@@ -208,7 +271,7 @@ struct Workspace: View {
                 }.onMove { from,to in model.pages.move(fromOffsets:from,toOffset:to); model.dirty = true }
             }.listStyle(.sidebar)
             .safeAreaInset(edge:.bottom) {
-                if !model.pages.isEmpty || model.device != nil { Button("Add Files…",systemImage:"plus",action:model.choose).keyboardShortcut("o").padding(12) }
+                if !model.pages.isEmpty || model.device != nil { Button("Add PDF or Image…",systemImage:"plus",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.").padding(12) }
             }.navigationSplitViewColumnWidth(min:168,ideal:190,max:280)
         } detail: {
             VStack(spacing:0) {
@@ -222,17 +285,15 @@ struct Workspace: View {
                         Capture(studio:model,device:device)
                     } else {
                         ContentUnavailableView {
-                            Label(model.looking ? "Looking for scanners…" : "No scanner found",systemImage:"scanner")
+                            Label(model.networkBlocked ? "Local Network access needed" : model.looking ? "Looking for scanners…" : "No scanner ready",systemImage:"scanner")
                         } description: {
-                            Text("Connect your Mac and printer to the same home network. Allow SimpleScan in System Settings → Privacy & Security → Local Network.")
-                            if !model.queues.isEmpty {
-                                Text("SimplePrint printers: " + model.queues.map(\.name).joined(separator:", "))
-                                    .font(.callout).padding(.top,6)
-                                Text("Waiting for a compatible scanner to appear.").font(.caption)
-                            }
+                            ScannerHelp(model:model)
                         } actions: {
+                            Button("Local Network Settings…") {
+                                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
+                            }
                             Button("Search Again") { model.retry() }.disabled(model.looking)
-                            if model.pages.isEmpty { Button("Add Files…",action:model.choose).keyboardShortcut("o") }
+                            if model.pages.isEmpty { Button("Add PDF or Image…",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.") }
                         }
                     }
                 } else if let i = model.index {
@@ -262,10 +323,12 @@ struct Workspace: View {
                 }
             }
             .toolbar {
+                if !model.pages.isEmpty {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
                     Text("Review").tag(false)
-                }.pickerStyle(.segmented).fixedSize().disabled(model.pages.isEmpty)
+                }.pickerStyle(.segmented).fixedSize()
+                }
                 Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
             }
         }.frame(minWidth:1000,minHeight:670).background(Color(nsColor:.windowBackgroundColor))
@@ -323,6 +386,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(wireless.connection == "Network" && Studio.matches(wireless,"Epson ET 2850"))
             precondition(!Studio.matches(wireless,"Epson ET-2851") && !Studio.matches(wireless,""))
             let model = Studio()
+            precondition(model.pages.isEmpty && model.scanning)
             model.pages = pages
             model.selection = pages[1].id
             model.pages.move(fromOffsets:IndexSet(integer:1),toOffset:0)

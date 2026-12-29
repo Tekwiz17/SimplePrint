@@ -216,6 +216,10 @@ if CommandLine.arguments.contains("--test") {
     checkTest(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
     checkTest(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
     checkTest(usb.available)
+    let ppdSample = "*PPD-Adobe: \"4.3\"\n*ModelName: \"Sample\"\n*PageSize Letter: \"\"\n"
+    checkTest((try? LocalPPD.validate(Data(ppdSample.utf8))) != nil)
+    checkTest((try? LocalPPD.validate(Data((ppdSample+"*cupsFilter: \"external\"").utf8))) == nil)
+    checkTest((try? LocalPPD.validate(Data("invalid".utf8))) == nil)
     let attributes = ["printer-make-and-model":"Office","printer-serial-number":"XY1098","color-supported":"false","sides-supported":"one-sided","marker-levels":"-1,12,104","marker-names":"K,C,M"]
     let black = Printer(id:"mono",options:attributes.merging(["device-uri":"usb://mono"]){$1},standard:false)
     let networkQueue = Printer(id:"lan",options:attributes.merging(["device-uri":"ipp://printer.local"]){$1},standard:false)

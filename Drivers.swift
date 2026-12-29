@@ -116,6 +116,13 @@ final class DriverStore:ObservableObject {
         }
     }
     @Published var selected:DriverRecord?
+    @Published var browsing = false
+    @Published var query = ""
+    @Published var brand = "All"
+    func back() {
+        if selected != nil { selected = nil; status = "" }
+        else { browsing = false; query = ""; brand = "All" }
+    }
     @Published var local = [String:[String]]()
     @Published var localIssue = ""
     func inspect() async {
@@ -154,7 +161,7 @@ final class DriverStore:ObservableObject {
                     self.local = local ?? [:]
                     self.localIssue = local == nil ? "Couldn’t verify installed drivers." : ""
                     self.available = install == nil ? offered : ""
-                    self.status = install != nil ? ((local?[record.id] ?? []).isEmpty ? "Software Update finished. No matching driver was found on this Mac." : "Matching driver found. Return to Add Printer to finish setup.") :
+                    self.status = install != nil ? ((local?[record.id] ?? []).isEmpty ? "Software Update finished. No matching driver was found on this Mac." : "Matching driver installed.") :
                         matches.isEmpty ? "Software Update offers no matching printer driver." : "Select a package to install."
                     self.busy = false
                 }
@@ -168,9 +175,9 @@ final class DriverStore:ObservableObject {
 struct LibraryPane:View {
     let printers:[Printer]
     @ObservedObject var store:DriverStore
-    @State private var brand = "All"
-    @State private var browse = false
-    @State private var query = ""
+    private var brand:String { store.brand }
+    private var browse:Bool { store.browsing }
+    private var query:String { store.query }
     @AppStorage("checkDriversOnOpen") private var autoCheck = false
     private var known:[DriverRecord] {
         let ids = Set(printers.compactMap { $0.driverRecord?.id })
@@ -224,17 +231,23 @@ struct LibraryPane:View {
         }
     }
     var choice:DriverRecord? { store.selected }
-    let addPrinter:()->Void
+
     @State private var pending:String?
     var body:some View {
         if choice == nil && !printers.isEmpty && !browse { dashboard }
         Section {
-            if choice == nil && !printers.isEmpty {
-                Button(browse ? "Back to Your Printers" : "Find a Driver by Model…") { browse.toggle() }
+            if choice == nil && !printers.isEmpty && !browse {
+                Button("Find Driver",systemImage:"magnifyingglass") { store.browsing = true }
             }
             if choice == nil && (browse || printers.isEmpty) {
-                TextField("Search manufacturer or model",text:$query)
-                Picker("Brand",selection:$brand) {
+                HStack {
+                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search by manufacturer or model",text:$store.query).textFieldStyle(.plain)
+                    if !query.isEmpty {
+                        Button { store.query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear search")
+                    }
+                }.padding(9).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+                Picker("Brand",selection:$store.brand) {
                     ForEach(["All","Brother","Canon","Epson","HP"],id:\.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
             }
@@ -242,7 +255,7 @@ struct LibraryPane:View {
                 HStack {
                     Text(choice.id).font(.headline)
                     Spacer()
-                    Button("Back") { store.selected = nil; store.status = "" }.disabled(store.busy)
+                    
                 }
                 ForEach(printers.filter{$0.driverRecord?.id == choice.id}) { p in
                     VStack(alignment:.leading,spacing:4) {
@@ -266,9 +279,7 @@ struct LibraryPane:View {
                     }
                 }
                 if !store.localIssue.isEmpty { Text(store.localIssue) }
-                if !(store.local[choice.id] ?? []).isEmpty {
-                    Button("Continue to Add Printer",action:addPrinter).disabled(store.busy)
-                }
+                
                 ForEach(store.local[choice.id] ?? [],id:\.self) { line in
                     Label(String(line.split(separator:" ",maxSplits:1).last ?? ""),systemImage:"checkmark.circle").help("Installed on this Mac")
                 }
@@ -296,7 +307,7 @@ struct LibraryPane:View {
             }
         } header: { Text(choice != nil ? "Driver options" : "Find a driver") } footer: {
             if choice != nil { Text("Confirm the model before installing. Some packages cover several printers.") }
-            else if printers.isEmpty { Button("Add a Printer…",action:addPrinter) }
+
         }
         .task(id:scanKey) {
             let last = UserDefaults.standard.object(forKey:"lastDriverScan") as? Date ?? .distantPast

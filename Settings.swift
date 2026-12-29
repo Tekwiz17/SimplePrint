@@ -79,6 +79,10 @@ struct SettingsPane:View {
         } detail: {
             VStack(alignment:.leading,spacing:0) {
                 HStack {
+                    if current == .drivers && (driverStore.selected != nil || driverStore.browsing) {
+                        Button(action:driverStore.back) { Image(systemName:"chevron.left").frame(width:24,height:24) }
+                            .buttonStyle(.borderless).disabled(driverStore.busy).help("Back").accessibilityLabel("Back")
+                    }
                     Text(current.rawValue).font(.title2.weight(.semibold))
                     Spacer()
                     if [.printers,.diagnostics,.add].contains(current) {
@@ -120,11 +124,13 @@ struct SettingsPane:View {
         case .presets: PresetSettings(printers:list)
         case .printers: inventory
         case .drivers:
-            LibraryPane(printers:list,store:driverStore,addPrinter:{ pane = .add })
+            if driverStore.selected == nil && !driverStore.browsing && list.isEmpty { CustomDrivers() }
+            LibraryPane(printers:list,store:driverStore)
+            if driverStore.selected == nil && !driverStore.browsing && !list.isEmpty { CustomDrivers() }
             
         case .add:
             Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,findDriver:{ model in
-                if !driverStore.busy { driverStore.selected = model; driverStore.status = ""; driverStore.available = "" }
+                if !driverStore.busy { driverStore.selected = model; driverStore.browsing = model == nil && !list.isEmpty; driverStore.status = ""; driverStore.available = "" }
                 pane = .drivers
             },finish:{
                 refreshID = UUID()

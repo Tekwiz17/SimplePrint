@@ -29,14 +29,94 @@ final class ScanResolver:NSObject,NetServiceDelegate {
     @Published var message = ""
     @Published var busy = false
     private var work:Task<Void,Never>?
+    @Published var vendor:VendorScan?
+    @Published var matches:[VendorScan] = []
+    @Published var vendorDPI:[Int] = []
+    @Published var vendorModes:[String] = []
+    @Published var searching = false
+    private var discovery:Task<Void,Never>?
+    func discover() {
+        guard !searching, !busy else { return }
+        searching = true
+        discovery = Task {
+            defer { searching = false }
+            do {
+                let found = try await VendorScan.discover()
+                try Task.checkCancellation()
+                matches = found
+                if found.isEmpty && profile == nil && vendor == nil && !busy {
+                    message = "No Epson or Canon scanner replied. Enter the printer’s IP address to try directly."
+                }
+            } catch {
+                if !Task.isCancelled && !busy { message = error.localizedDescription }
+            }
+        }
+    }
+    private func use(_ item:VendorScan) async throws {
+        let text = try await item.options()
+        try Task.checkCancellation()
+        let lines = text.components(separatedBy:.newlines)
+        let resolutions = lines.first(where:{$0.contains("--resolution ")}) ?? ""
+        let modes = lines.first(where:{$0.contains("--mode ")}) ?? ""
+        vendorDPI = [0]+[75,100,150,200,300,400,600].filter { n in
+            resolutions.split(whereSeparator:{!$0.isNumber}).contains(Substring(String(n)))
+        }
+        vendorModes = ["Default"]+(modes.contains("Color") ? ["RGB24"] : [])+(modes.contains("Gray") ? ["Grayscale8"] : [])
+        let prefs = UserDefaults.standard
+        let saved = prefs.integer(forKey:"dpi."+item.id)
+        dpi = vendorDPI.contains(saved) ? saved : 0
+        let last = prefs.string(forKey:"color."+item.id) ?? ""
+        color = vendorModes.contains(last) ? last : "Default"
+        vendor = item
+        if !item.host.isEmpty { address = item.host }
+        prefs.set(address,forKey:"scanAddress")
+        prefs.set(item.family,forKey:"scanMethod")
+        prefs.set(item.device,forKey:"lastScanDevice")
+        message = ""
+    }
+    func pick(_ item:VendorScan) {
+        guard !busy else { return }
+        discovery?.cancel()
+        busy = true
+        message = "Connecting…"
+        work = Task {
+            defer { busy = false }
+            do { try await use(item) }
+            catch { message = Task.isCancelled ? "" : error.localizedDescription }
+        }
+    }
+    private func manufacturer(_ input:String,_ mode:String) async throws {
+        let host = try ScanLink.address(input,wsd:false).url.host!
+        if mode != "Canon" {
+            for backend in ["epsonds","epson2"] {
+                try Task.checkCancellation()
+                do {
+                    try await use(VendorScan(device:backend+":net:"+host,name:"Epson · "+host,host:host))
+                    return
+                } catch { if Task.isCancelled { throw CancellationError() } }
+            }
+        }
+        if mode != "Epson" {
+            let found = try await VendorScan.discover(host)
+            if let item = found.first(where:{$0.family == "Canon"}) { try await use(item); return }
+        }
+        throw ScanIssue("No compatible scanner replied. Check the IP address and close other scanning apps.")
+    }
     func connect() {
         guard !busy else { return }
         busy = true
+        discovery?.cancel()
+        vendor = nil
         profile = nil
         message = "Checking scanner…"
         let input = address, mode = method
         work = Task {
             defer { busy = false }
+            if mode == "Epson" || mode == "Canon" {
+                do { try await manufacturer(input,mode) }
+                catch { message = Task.isCancelled ? "" : error.localizedDescription }
+                return
+            }
             for isWSD in (mode == "Auto" ? [false,true] : [mode == "WSD"]) {
                 do {
                     var endpoint = try ScanLink.address(input,wsd:isWSD)
@@ -63,11 +143,36 @@ final class ScanResolver:NSObject,NetServiceDelegate {
                     message = error is ScanIssue ? error.localizedDescription : "No response. Check the address and enable WSD scanning or AirScan on the printer."
                 }
             }
+            if mode == "Auto" && !Task.isCancelled {
+                message = "Checking Epson and Canon scanning…"
+                do { try await manufacturer(input,mode) }
+                catch { message = Task.isCancelled ? "" : error.localizedDescription }
+            }
         }
     }
     func cancel() { work?.cancel() }
     func capture(_ model:Studio) {
-        guard let p = profile, !busy else { return }
+        guard !busy else { return }
+        if let item = vendor {
+            busy = true
+            message = "Scanning…"
+            work = Task {
+                defer { busy = false }
+                do {
+                    let bytes = try await item.image(dpi:dpi,color:color)
+                    try Task.checkCancellation()
+                    guard let src = CGImageSourceCreateWithData(bytes as CFData,nil), CGImageSourceGetCount(src)>0 else { throw ScanIssue("Scanner did not return a readable image.") }
+                    let file = model.folder.appendingPathComponent("Scan-"+UUID().uuidString+".tiff")
+                    try bytes.write(to:file,options:.withoutOverwriting)
+                    try model.stage(file)
+                    UserDefaults.standard.set(dpi,forKey:"dpi."+item.id)
+                    UserDefaults.standard.set(color,forKey:"color."+item.id)
+                    message = ""
+                } catch { message = Task.isCancelled ? "" : error.localizedDescription }
+            }
+            return
+        }
+        guard let p = profile else { return }
         busy = true
         message = "Scanning…"
         let resolution = dpi, mode = color
@@ -112,7 +217,27 @@ struct NetworkPanel:View {
                 }.disabled(direct.busy)
 
     }
+    @ViewBuilder private func vendorOptions(_ item:VendorScan) -> some View {
+        Text(item.name).foregroundStyle(.secondary)
+        if direct.vendorDPI.count > 1 {
+            Picker("Resolution",selection:$direct.dpi) {
+                ForEach(direct.vendorDPI,id:\.self) { n in Text(n == 0 ? "Scanner default" : "\(n) dpi").tag(n) }
+            }.disabled(direct.busy)
+        }
+        if direct.vendorModes.count > 1 {
+            Picker("Color",selection:$direct.color) {
+                ForEach(direct.vendorModes,id:\.self) { m in Text(m == "Default" ? "Scanner default" : m == "RGB24" ? "Color" : "Grayscale").tag(m) }
+            }.disabled(direct.busy)
+        }
+    }
     @ViewBuilder private var setup:some View {
+        if direct.searching { ProgressView("Finding Epson and Canon scanners…").controlSize(.small) }
+        ForEach(direct.matches) { item in
+            Button { direct.pick(item) } label: {
+                Label(item.name+"  "+item.host,systemImage:"scanner").frame(maxWidth:.infinity,alignment:.leading)
+            }.disabled(direct.busy)
+        }
+        Button("Find Epson or Canon Scanners",systemImage:"arrow.clockwise") { direct.discover() }.disabled(direct.busy || direct.searching)
         if !model.resolved.isEmpty || !model.queues.isEmpty {
                     Menu("Choose a printer") {
                         ForEach(model.resolved.keys.sorted(),id:\.self) { label in
@@ -130,15 +255,16 @@ struct NetworkPanel:View {
                 }
                 TextField("Printer IP or scanner URL",text:$direct.address).textFieldStyle(.roundedBorder).disabled(direct.busy)
                 Picker("Method",selection:$direct.method) {
-                    ForEach(["Auto","WSD","AirScan"],id:\.self) { Text($0).tag($0) }
-                }.pickerStyle(.segmented).disabled(direct.busy)
-                Text("Use the printer’s home network address. Choose WSD if AirScan is off.").font(.callout).foregroundStyle(.secondary)
+                    ForEach(["Auto","Epson","Canon","WSD","AirScan"],id:\.self) { Text($0).tag($0) }
+                }.disabled(direct.busy)
+                Text("Use the printer’s home Wi-Fi address. Epson and Canon modes work independently of AirScan on supported models.").font(.callout).foregroundStyle(.secondary)
             
     }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             Text("Network scanner").font(.title2.weight(.semibold))
-            if let profile = direct.profile {
+            if let item = direct.vendor { vendorOptions(item) }
+            else if let profile = direct.profile {
                 options(profile)
             } else { setup }
             if !direct.message.isEmpty { Text(direct.message).fixedSize(horizontal:false,vertical:true) }
@@ -147,8 +273,8 @@ struct NetworkPanel:View {
                     ProgressView().controlSize(.small)
                     Spacer()
                     Button("Cancel") { direct.cancel() }
-                } else if direct.profile != nil {
-                    Button("Change Scanner") { direct.profile = nil; direct.message = "" }
+                } else if direct.profile != nil || direct.vendor != nil {
+                    Button("Change Scanner") { direct.profile = nil; direct.vendor = nil; direct.message = ""; direct.method = "Auto" }
                     Spacer()
                     Button("Scan") { direct.capture(model) }.buttonStyle(.borderedProminent)
                 } else {
@@ -158,12 +284,12 @@ struct NetworkPanel:View {
             }
         }.padding(24).frame(width:400).glassPanel()
         .onAppear {
-            guard direct.profile == nil, !direct.busy, direct.message.isEmpty else { return }
+            guard direct.vendor == nil, direct.profile == nil, !direct.busy, direct.message.isEmpty else { return }
             if direct.address.isEmpty {
                 let hosts = Set(model.queues.compactMap(sourceAddress))
                 if hosts.count == 1 { direct.address = hosts.first ?? "" }
             }
-            if !direct.address.isEmpty { direct.connect() }
+            if !direct.address.isEmpty { direct.connect() } else { direct.discover() }
         }
     }
 }

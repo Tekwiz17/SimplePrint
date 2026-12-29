@@ -280,8 +280,9 @@ func runNetworkTests() {
                 precondition(bytes == Data("image".utf8))
             }
             print("Simulated WSD-only and eSCL jobs passed")
+            try await VendorScan.test()
             done.signal()
         } catch { fatalError(error.localizedDescription) }
     }
-    precondition(done.wait(timeout:.now()+12) == .success)
+    precondition(done.wait(timeout:.now()+32) == .success)
 }

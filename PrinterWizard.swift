@@ -4,6 +4,8 @@ import Foundation
 struct Candidate:Identifiable {
     let name:String
     let address:String
+    var evidence:[String] = []
+    var model:DriverRecord? { DriverRecord.identify(evidence + [name]) }
     var id:String { address }
     var usb:Bool { address.hasPrefix("usb:") }
     static func endpoint(_ input:String) -> String? {
@@ -77,7 +79,12 @@ final class Search: NSObject, ObservableObject, NetServiceBrowserDelegate, NetSe
         parts.path = "/" + resource.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
         guard let url = Candidate.endpoint(parts.string ?? ""), !devices.contains(where:{$0.id == url}) else { return }
         addresses[ObjectIdentifier(service)] = url
-        devices.append(Candidate(name:service.name,address:url))
+        func field(_ key:String) -> String {
+            guard let bytes = attrs.first(where:{ $0.key.lowercased() == key })?.value else { return "" }
+            return String(decoding:bytes,as:UTF8.self)
+        }
+        let evidence = [field("ty"),field("product"),field("usb_mfg")+" "+field("usb_mdl")]
+        devices.append(Candidate(name:service.name,address:url,evidence:evidence))
     }
 }
 
@@ -95,7 +102,7 @@ struct Wizard: View {
     @State private var local = [String:[String]]()
     @State private var chosen = ""
     @State private var discovered:Candidate?
-    var options:[String] { guard let device = usb ?? discovered, let match = DriverRecord.match(device.name) else { return [] }; return local[match.id] ?? [] }
+    var options:[String] { guard let device = usb ?? discovered, let match = device.model else { return [] }; return local[match.id] ?? [] }
     @State private var usb:Candidate?
     @State private var usbError = false
     @State private var confirm = false
@@ -111,15 +118,16 @@ struct Wizard: View {
                         Image(systemName:item.usb ? "cable.connector" : "network").foregroundStyle(Color.accentColor)
                         VStack(alignment:.leading) {
                             Text(item.name).fontWeight(.medium)
+                            if let record = item.model, record.id != item.name { Text(record.id).font(.caption) }
                             Text(item.usb ? "USB" : item.address).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         Spacer()
                         if installedDevices.contains(where:{$0.address == item.address.lowercased()}) {
                             Text("Installed").foregroundStyle(.secondary)
                         } else if item.usb {
-                            if let record = DriverRecord.match(item.name), let matches = local[record.id], !matches.isEmpty {
+                            if let record = item.model, let matches = local[record.id], !matches.isEmpty {
                                 Button("Select") { chosen = matches.count == 1 ? matches[0] : ""; discovered = nil; usb = item; label = item.name; issue = "" }
-                            } else { Button("Find Driver") { findDriver(DriverRecord.match(item.name)) } }
+                            } else { Button("Find Driver") { findDriver(item.model) } }
                         } else {
                             Button("Select") { usb = nil; chosen = ""; discovered = item; address = item.address; label = item.name; issue = "" }
                         }
@@ -203,14 +211,14 @@ struct Wizard: View {
                 var driver = "everywhere"
                 if let device = selected {
                     let models = try run("/usr/sbin/lpinfo",["-m"])
-                    guard let record = DriverRecord.match(device.name), record.installed(models).contains(requested),
+                    guard let record = device.model, record.installed(models).contains(requested),
                           let model = requested.split(separator:" ").first else { throw Failure("Check the installed USB driver.") }
                     let connected = try run("/usr/sbin/lpinfo",["--timeout","4","--include-schemes","usb","-v"])
                     guard Candidate.wired(connected).contains(where:{$0.address == url}) else { throw Failure("Printer disconnected. Reconnect and refresh.") }
                     driver = String(model)
                 }
                 if selected == nil && !requested.isEmpty {
-                    guard let network, network.address == url, let record = DriverRecord.match(network.name),
+                    guard let network, network.address == url, let record = network.model,
                           record.installed(try run("/usr/sbin/lpinfo",["-m"])).contains(requested),
                           let token = requested.split(separator:" ").first else { throw Failure("Refresh and select the network printer again.") }
                     driver = String(token)

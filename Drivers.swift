@@ -12,18 +12,27 @@ struct DriverRecord: Codable, Identifiable {
     static func key(_ text:String) -> String {
         text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
+    private static let lookup = Dictionary(grouping:catalog,by:{ key($0.model) })
+    static func identify(_ evidence:[String]) -> DriverRecord? {
+        let records = evidence.compactMap { match($0) }
+        return Set(records.map(\.id)).count == 1 ? records.first : nil
+    }
     static func match(_ text:String) -> DriverRecord? {
         let normalized = text.lowercased().replacingOccurrences(of:"hewlett-packard",with:"hp").replacingOccurrences(of:"hewlett packard",with:"hp")
         let words = normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        let matches = catalog.filter { record in
-            guard words.contains(record.brand.lowercased()) else { return false }
-            let token = key(record.model)
-            for i in words.indices {
-                if words[i...].prefix(8).indices.contains(where:{ words[i...$0].joined() == token }) { return true }
+        let brands = Set(words)
+        var matches = [String:DriverRecord]()
+        for start in words.indices {
+            var token = ""
+            for word in words[start...].prefix(8) {
+                token += word
+                guard let candidates = lookup[token] else { continue }
+                for item in candidates where brands.contains(item.brand.lowercased()) {
+                    matches[item.id] = item
+                }
             }
-            return false
         }
-        return matches.count == 1 ? matches.first : nil
+        return matches.count == 1 ? matches.values.first : nil
     }
     static func index(_ listing:String) -> [String:[String]] {
         var result = [String:[String]]()
@@ -52,7 +61,60 @@ struct DriverRecord: Codable, Identifiable {
     }
 }
 
+extension Printer {
+    var driverRecord:DriverRecord? {
+        let model = options["printer-make-and-model"] ?? ""
+        let device = options["printer-device-id"] ?? ""
+        let fields = device.split(separator:";").compactMap { part -> String? in
+            let pair = part.split(separator:":",maxSplits:1)
+            guard pair.count == 2, ["MFG","MANUFACTURER","MDL","MODEL"].contains(pair[0].uppercased()) else { return nil }
+            return String(pair[1])
+        }
+        let hardware = [model,fields.joined(separator:" ")]
+        if hardware.contains(where:{ DriverRecord.match($0) != nil }) { return DriverRecord.identify(hardware) }
+        return DriverRecord.identify([name,id])
+    }
+    var driverAdvice:String {
+        let model = (options["printer-make-and-model"] ?? "").lowercased()
+        if model.contains("airprint") || model.contains("ipp everywhere") {
+            return "Driverless printing is configured. Keep it if the features you need are available."
+        }
+        if connection == "USB" { return "Check the installed model driver before downloading another package." }
+        return "If printing works, keep the current queue. An available package may be optional."
+    }
+}
+
 final class DriverStore:ObservableObject {
+    @Published var lastScan:Date?
+    @Published var scanMessage = ""
+    func scan(_ records:[DriverRecord]) {
+        guard !busy, !records.isEmpty else { return }
+        busy = true
+        app.setupTasks += 1
+        scanMessage = "Checking Software Update…"
+        lastScan = nil
+        available = ""
+        DispatchQueue.global(qos:.utility).async {
+            let result = Result { try run("/usr/sbin/softwareupdate",["--list"]) }
+            let models = (try? run("/usr/sbin/lpinfo",["-m"])).map(DriverRecord.index)
+            DispatchQueue.main.async {
+                defer { self.busy = false; app.setupTasks -= 1 }
+                self.local = models ?? [:]
+                self.localIssue = models == nil ? "Couldn’t check local drivers." : ""
+                switch result {
+                case .success(let listing):
+                    self.available = listing
+                    self.lastScan = Date()
+                    UserDefaults.standard.set(Date(),forKey:"lastDriverScan")
+                    let packages = Set(records.flatMap { $0.offers(listing) })
+                    self.scanMessage = packages.isEmpty ? "No matching packages offered by Software Update." :
+                        "\(packages.count) \(packages.count == 1 ? "package" : "packages") available for review."
+                case .failure(let failure):
+                    self.scanMessage = String(failure.localizedDescription.prefix(240))
+                }
+            }
+        }
+    }
     @Published var selected:DriverRecord?
     @Published var local = [String:[String]]()
     @Published var localIssue = ""
@@ -74,6 +136,7 @@ final class DriverStore:ObservableObject {
         app.setupTasks += 1
         busy = true
         available = ""
+        scanMessage = ""
         status = install == nil ? "Checking Software Update…" : "Downloading and installing…"
         DispatchQueue.global(qos:.utility).async {
             defer { DispatchQueue.main.async { app.setupTasks -= 1 } }
@@ -107,10 +170,53 @@ struct LibraryPane:View {
     @ObservedObject var store:DriverStore
     @State private var brand = "All"
     @State private var query = ""
+    @AppStorage("checkDriversOnOpen") private var autoCheck = false
+    private var known:[DriverRecord] {
+        let ids = Set(printers.compactMap { $0.driverRecord?.id })
+        return DriverRecord.catalog.filter { ids.contains($0.id) }
+    }
+    private var scanKey:String { (autoCheck ? "on" : "off") + known.map(\.id).joined(separator:"|") }
+    @ViewBuilder private var dashboard:some View {
+        Section {
+            HStack {
+                Text("My printer drivers").font(.headline)
+                Spacer()
+                if store.busy { ProgressView().controlSize(.small) }
+                Button("Check All") { store.scan(known) }.disabled(store.busy || known.isEmpty)
+            }
+            ForEach(known) { record in
+                Button {
+                    store.selected = record
+                    store.status = ""
+                } label: {
+                    HStack {
+                        Text(record.id)
+                        Spacer()
+                        if !record.offers(store.available).isEmpty {
+                            Text("Review package").foregroundStyle(Color.accentColor)
+                        } else if store.local[record.id] != nil {
+                            Text("Installed match").foregroundStyle(.secondary)
+                        } else { Text("Details").foregroundStyle(.secondary) }
+                        Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(store.busy)
+            }
+            let missing = printers.filter { $0.driverRecord == nil }
+            if !missing.isEmpty {
+                Text("Check manually: "+missing.map(\.name).joined(separator:", ")).font(.callout).foregroundStyle(.secondary)
+            }
+            if !store.scanMessage.isEmpty { Text(store.scanMessage).font(.callout) }
+            if let date = store.lastScan { LabeledContent("Last group check",value:date.formatted()).font(.caption) }
+            Toggle("Check when I open Drivers",isOn:$autoCheck).toggleStyle(.switch)
+        } footer: {
+            Text("Checks once per day while using Drivers. Only a package you approve will download.")
+        }
+    }
     var choice:DriverRecord? { store.selected }
     let addPrinter:()->Void
     @State private var pending:String?
     var body:some View {
+        if choice == nil && !printers.isEmpty { dashboard }
         Section {
             if choice == nil {
                 TextField("Search manufacturer or model",text:$query)
@@ -122,14 +228,28 @@ struct LibraryPane:View {
                 HStack {
                     Text(choice.id).font(.headline)
                     Spacer()
-                    Button("Change") { store.selected = nil; store.status = ""; store.available = "" }.disabled(store.busy)
+                    Button("Change") { store.selected = nil; store.status = ""; store.scanMessage = "" }.disabled(store.busy)
+                }
+                ForEach(printers.filter{$0.driverRecord?.id == choice.id}) { p in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(p.name+" · "+p.connection).fontWeight(.medium)
+                        Text(p.driverAdvice).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 Button("Check for Driver") { store.check(choice) }.disabled(store.busy)
                 VendorInstaller(record:choice,store:store).id(choice.id)
                 if store.busy { ProgressView().controlSize(.small) }
                 if !store.status.isEmpty { Text(store.status).foregroundStyle(.secondary).textSelection(.enabled) }
                 ForEach(choice.offers(store.available),id:\.self) { label in
-                    HStack { Text(label); Spacer(); Button("Install…") { pending = label } }
+                    HStack {
+                        VStack(alignment:.leading) {
+                            Text(label)
+                            Text(DriverRecord.match(label)?.id == choice.id ? "Model match" : "Manufacturer-wide package · verify model support")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Install…") { pending = label }.disabled(store.busy)
+                    }
                 }
                 if !store.localIssue.isEmpty { Text(store.localIssue) }
                 if !(store.local[choice.id] ?? []).isEmpty {
@@ -139,14 +259,14 @@ struct LibraryPane:View {
                     Label(String(line.split(separator:" ",maxSplits:1).last ?? ""),systemImage:"checkmark.circle").help("Installed on this Mac")
                 }
             } else {
-                let connected = Set(printers.compactMap { DriverRecord.match($0.options["printer-make-and-model"] ?? $0.name)?.id })
+                let connected = Set(known.map(\.id))
                 let results = DriverRecord.catalog.sorted { connected.contains($0.id) && !connected.contains($1.id) }.filter { (brand == "All" || $0.brand == brand) && (query.isEmpty || DriverRecord.key($0.id).contains(DriverRecord.key(query))) }
                 if results.isEmpty { Text("No matches in the local catalog.") }
                 ForEach(results) { record in
                     Button {
                         store.selected = record
                         store.status = ""
-                        store.available = ""
+                        store.scanMessage = ""
                     } label: {
                         HStack {
                             Text(record.id)
@@ -163,7 +283,12 @@ struct LibraryPane:View {
         } header: { Text("Official printer drivers") } footer: {
             Text("Only the package you confirm downloads. Apple may offer one package for several models. AirPrint normally needs no download.")
         }
-        .task { if !store.busy { await store.inspect() } }
+        .task(id:scanKey) {
+            let last = UserDefaults.standard.object(forKey:"lastDriverScan") as? Date ?? .distantPast
+            if autoCheck && !known.isEmpty && Date().timeIntervalSince(last) >= 86400 {
+                store.scan(known)
+            } else if !store.busy { await store.inspect() }
+        }
         .alert("Download and install?",isPresented:Binding(get:{pending != nil},set:{if !$0 {pending = nil}})) {
             Button("Cancel",role:.cancel) {}
             Button("Install") { if let choice, let pending { store.check(choice,install:pending) } }

@@ -240,6 +240,13 @@ struct SettingsPane:View {
                     LabeledContent("Connection",value:p.connection.isEmpty ? "Unknown" : p.connection)
                     LabeledContent("macOS default",value:p.standard ? "Yes" : "No")
                 } else {
+                    if let model = p.driverRecord {
+                        Button("Driver details") {
+                            driverStore.selected = model
+                            driverStore.status = ""
+                            pane = .drivers
+                        }.disabled(driverStore.busy)
+                    }
                     if let hint = p.guidance { Text(hint).foregroundStyle(.secondary) }
                     HStack {
                         Button("Manage Queue & Test Page…") { openQueue = p }

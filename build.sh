@@ -4,7 +4,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 cp Drivers.json LICENSE SimplePrint.ppd "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.2.8}" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.2.9}" "$app/Contents/Info.plist"
 swift Icon.swift
 iconutil -c icns AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 for cpu in arm64 x86_64; do

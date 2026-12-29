@@ -252,6 +252,13 @@ if CommandLine.arguments.contains("--test") {
     let pausedQueue = Printer(id:"office",options:["printer-state":"5","device-uri":"ipp://office.local/ipp/print"],standard:false)
     precondition(pausedQueue.repairable && !pausedQueue.available)
     precondition(!Printer(id:"SimplePrint",options:pausedQueue.options,standard:false).repairable)
+    for (brand,model) in [("Epson","ET-2850"),("HP","ENVY 6055e"),("Canon","TS3522"),("Brother","HL-L2350DW")] {
+        let p = Printer(id:"office",options:["printer-info":"Office","printer-device-id":"MFG:"+brand+";MDL:"+model+";"],standard:false)
+        precondition(p.driverRecord?.model == model)
+        let c = Candidate(name:"Office Printer",address:"ipp://office.local/ipp/print",evidence:[brand+" "+model])
+        precondition(c.model?.model == model)
+    }
+    precondition(DriverRecord.identify(["EPSON ET-2850","Brother HL-L2350DW"]) == nil)
     precondition(DriverRecord.catalog.count == 83)
     precondition(DriverRecord.match("Hewlett-Packard OfficeJet Pro 9015e")?.brand == "HP")
     let controls = DeviceOption.parse("MediaType/Media: *Plain Glossy\nBRResolution/Resolution: 300dpi *600dpi\nCNFeed/Feed: *Auto Rear\nHPEconoMode/Economy: *False True\nUntrusted/Other: A B")

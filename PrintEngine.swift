@@ -36,7 +36,7 @@ func looksBlank(_ page:PDFPage) -> Bool {
     ctx.concatenate(ref.getDrawingTransform(.cropBox,rect:box,rotate:0,preserveAspectRatio:true))
     ctx.drawPDFPage(ref)
     ctx.flush()
-    return !UnsafeRawBufferPointer(start:buffer,count:512*512).contains { $0 < 253 }
+    return withExtendedLifetime(ctx) { !UnsafeRawBufferPointer(start:buffer,count:512*512).contains { $0 < 253 } }
 }
 
 struct SheetInsets:Codable,Equatable {
@@ -114,12 +114,20 @@ struct Format: Equatable {
         context.fill(CGRect(x:0,y:0,width:512,height:512))
         context.scaleBy(x:512/crop.width,y:512/crop.height)
         context.translateBy(x:-crop.minX,y:-crop.minY)
-        context.addRect(crop)
-        if !visible.isNull { context.addRect(visible) }
-        context.clip(using:.evenOdd)
         context.drawPDFPage(page)
         context.flush()
-        return UnsafeRawBufferPointer(start:pixels,count:512*512).contains { $0 < 251 }
+        let safe = visible.offsetBy(dx:-crop.minX,dy:-crop.minY)
+            .applying(CGAffineTransform(scaleX:512/crop.width,y:512/crop.height)).integral
+        return withExtendedLifetime(context) {
+            let bytes = UnsafeRawBufferPointer(start:pixels,count:512*512)
+            for y in 0..<512 {
+                let inRow = CGFloat(y) >= safe.minY && CGFloat(y) < safe.maxY
+                for x in 0..<512 where bytes[y*512+x] < 251 {
+                    if !inRow || CGFloat(x) < safe.minX || CGFloat(x) >= safe.maxX { return true }
+                }
+            }
+            return false
+        }
     }
     func render(_ doc:PDFDocument, clipped:((Int)->Void)? = nil) -> Data? {
         let ids = selection(doc)

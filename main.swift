@@ -340,6 +340,7 @@ if CommandLine.arguments.contains("--test") {
     geometry.scale = 200
     var clippedPages = [Int]()
     let croppedPDF = geometry.render(testDoc) { clippedPages.append($0) }
+    FileHandle.standardError.write(Data("Clipped pages at 200%: \(clippedPages)\n".utf8))
     checkTest(croppedPDF != nil && clippedPages == [2])
     geometry.scale = 100
     geometry.edits.rotate(1,by:90)

@@ -103,8 +103,12 @@ struct Format: Equatable {
         return ids
     }
     // Sample only the source area excluded by the layout, before ink saving.
-    static func losesMarks(_ page:CGPDFPage,transform:CGAffineTransform,cell:CGRect) -> Bool {
+    static func sourceBounds(_ page:CGPDFPage) -> CGRect {
         let crop = page.getBoxRect(.cropBox)
+        return crop.isEmpty || crop.isInfinite ? page.getBoxRect(.mediaBox) : crop
+    }
+    static func losesMarks(_ page:CGPDFPage,transform:CGAffineTransform,cell:CGRect) -> Bool {
+        let crop = sourceBounds(page)
         let visible = cell.applying(transform.inverted()).intersection(crop)
         if visible.insetBy(dx:-0.01,dy:-0.01).contains(crop) { return false }
         guard crop.width > 0, crop.height > 0,
@@ -150,13 +154,18 @@ struct Format: Equatable {
             let slot = index % perSheet
             if slot == 0 { ctx.beginPDFPage(nil) }
             let cell = CGRect(x:content.minX+CGFloat(slot % columns)*width,y:content.minY+CGFloat(rows-1-slot/columns)*height,width:width,height:height)
-            let area = cell.insetBy(dx:width*(100-scale)/200,dy:height*(100-scale)/200)
+            let zoom = CGFloat(scale / 100)
             ctx.saveGState()
             ctx.clip(to:cell)
-            let transform = page.getDrawingTransform(.cropBox,rect:area,rotate:Int32(edits.turns[id] ?? 0),preserveAspectRatio:true)
+            let fit = page.getDrawingTransform(.cropBox,rect:cell,rotate:Int32(edits.turns[id] ?? 0),preserveAspectRatio:true)
+            let transform = fit.concatenating(CGAffineTransform(a:zoom,b:0,c:0,d:zoom,
+                tx:cell.midX*(1-zoom),ty:cell.midY*(1-zoom)))
+            if scale > 100 && CommandLine.arguments.contains("--test") {
+                FileHandle.standardError.write(Data("Source \(Self.sourceBounds(page)) transform \(transform) cell \(cell)\n".utf8))
+            }
             if scale > 100, let clipped, Self.losesMarks(page,transform:transform,cell:cell) { clipped(id+1) }
             ctx.concatenate(transform)
-            ctx.clip(to:page.getBoxRect(.cropBox))
+            ctx.clip(to:Self.sourceBounds(page))
             ctx.drawPDFPage(page)
             ctx.restoreGState()
             if slot == perSheet-1 || index == ids.count-1 {

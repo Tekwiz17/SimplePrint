@@ -4,6 +4,12 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
+## Settings
+
+Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves paper, color and duplex after successful submission. My Printers lets you choose a preferred queue without changing the Mac’s default.
+
+Add Printer opens macOS Printers & Scanners. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates links to GitHub Releases.
+
 ## Install
 
 1. Unzip SimplePrint.zip and move SimplePrint.app to **Applications**. It supports Apple silicon and Intel.

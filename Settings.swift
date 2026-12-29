@@ -1,0 +1,248 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import PDFKit
+import Network
+import ServiceManagement
+
+enum Pane:String,CaseIterable {
+    case general = "General", printers = "My Printers", add = "Add Printer", drivers = "Drivers", diagnostics = "Diagnostics", updates = "Updates", about = "About"
+    var symbol:String {
+        switch self {
+        case .general: return "gearshape"
+        case .printers: return "printer"
+        case .add: return "plus.circle"
+        case .drivers: return "externaldrive"
+        case .diagnostics: return "stethoscope"
+        case .updates: return "arrow.down.circle"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+struct SettingsPane:View {
+    @State var pending = needsUpdate()
+    @AppStorage("printer") var name = ""
+    @AppStorage("mono") var mono = false
+    @AppStorage("paper") var paper = "Letter"
+    @AppStorage("duplex") var duplex = false
+    @AppStorage("remember") var remember = false
+    @State var active = installed()
+    @State var login = SMAppService.mainApp.status == .enabled
+    @State var note = ""
+    @State var pane:Pane? = .general
+    @State var removing = false
+    @State var list:[Printer] = []
+    @State var loading = true
+    @State var count:[String:Int] = [:]
+    @State var refreshed:Date?
+    @State var refreshID = UUID()
+    let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.0"
+    let repo = "https://github.com/Tekwiz17/SimplePrint"
+    var current:Pane { pane ?? .general }
+    var body:some View {
+        NavigationSplitView {
+            List(selection:$pane) {
+                Section("SimplePrint") {
+                    ForEach([Pane.general,.printers,.add,.drivers,.diagnostics],id:\.self) { item in
+                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                    }
+                }
+                Section {
+                    ForEach([Pane.updates,.about],id:\.self) { item in
+                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                    }
+                }
+            }.listStyle(.sidebar).controlSize(.large)
+            .safeAreaInset(edge:.bottom) {
+                HStack {
+                    Text("v"+version).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Quit") { NSApp.terminate(nil) }.help("Quit SimplePrint")
+                }.padding(16)
+            }.navigationSplitViewColumnWidth(min:175,ideal:205,max:250)
+        } detail: {
+            VStack(alignment:.leading,spacing:0) {
+                HStack {
+                    Text(current.rawValue).font(.title.bold())
+                    Spacer()
+                    if [.printers,.drivers,.diagnostics,.add].contains(current) {
+                        if let refreshed { Text(refreshed,style:.time).font(.caption).foregroundStyle(.secondary) }
+                        Button { refreshID = UUID() } label: { Image(systemName:"arrow.clockwise") }
+                            .buttonStyle(.borderless).help("Refresh printer status")
+                    }
+                }.padding(.horizontal,22).padding(.top,18)
+                Form { content }.formStyle(.grouped).id(current)
+                if !note.isEmpty {
+                    HStack { Text(note).textSelection(.enabled); Spacer(); Button("Dismiss") { note = "" } }.padding()
+                }
+            }
+        }.frame(minWidth:730,minHeight:510)
+        .task(id:refreshID) {
+            while !Task.isCancelled {
+                let snapshot = await Task.detached(priority:.utility) { PrinterSnapshot() }.value
+                if Task.isCancelled { return }
+                list = snapshot.devices
+                count = snapshot.jobs
+                active = snapshot.active
+                pending = needsUpdate()
+                loading = false
+                refreshed = Date()
+                try? await Task.sleep(nanoseconds:5_000_000_000)
+            }
+        }
+        .alert("Remove the SimplePrint printer?",isPresented:$removing) {
+            Button("Cancel",role:.cancel) {}
+            Button("Remove",role:.destructive) { if active { configure() } }
+        } message: { Text("Finish any pending SimplePrint jobs first. Your physical printers will stay installed.") }
+    }
+
+    @ViewBuilder var content:some View {
+        switch current {
+        case .general: general
+        case .printers,.drivers: inventory
+        case .add:
+            Section("Add a system printer") {
+                Text("Connect the printer by USB or join its Wi-Fi network. Open Printers & Scanners, choose Add Printer, then select the device and driver.")
+                Button("Open Printers & Scanners",action:systemPrinters).buttonStyle(.borderedProminent)
+            }
+            Section("Installed on this Mac") {
+                inventoryRows
+                Button("View My Printers") { pane = .printers }
+            }
+        case .diagnostics:
+            Section("SimplePrint") {
+                LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
+                LabeledContent("PDF receiver",value:app.receiverStatus)
+                if active { LabeledContent("Printer definition",value:pending ? "Update available" : "Current") }
+                Button("Manage in General") { pane = .general }
+            }
+            Section("Print queues") { inventoryRows }
+            Button("Open Printers & Scanners",action:systemPrinters)
+        case .updates:
+            Section("SimplePrint") {
+                LabeledContent("Installed version",value:version)
+                Link("View latest release on GitHub",destination:URL(string:repo+"/releases/latest")!)
+                Text("Quit SimplePrint before replacing the app in Applications. Reopen it to check the virtual printer definition.").foregroundStyle(.secondary)
+            }
+        case .about:
+            Section {
+                HStack(spacing:16) {
+                    Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:76,height:76)
+                    VStack(alignment:.leading) {
+                        Text("SimplePrint").font(.title2.bold())
+                        Text("Version "+version+" · MIT License").foregroundStyle(.secondary)
+                    }
+                }
+                Link("Source code",destination:URL(string:repo)!)
+                Link("Report an issue",destination:URL(string:repo+"/issues")!)
+            }
+        }
+    }
+
+    @ViewBuilder var general:some View {
+        Section {
+            HStack(spacing:12) {
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:48,height:48)
+                VStack(alignment:.leading,spacing:4) {
+                    Text("SimplePrint Printer").font(.headline)
+                    Label(active ? "Installed" : "Not installed",systemImage:active ? "checkmark.circle.fill" : "minus.circle")
+                        .foregroundStyle(active ? Color.green : Color.secondary)
+                }
+                Spacer()
+                if !active { Button("Add Printer",action:configure).buttonStyle(.borderedProminent) }
+            }
+            if active {
+                DisclosureGroup("Manage virtual printer") {
+                    if pending {
+                        Button("Update printer definition") {
+                            do { try updateQueue(allowPrompt:true); pending = needsUpdate(); note = "" }
+                            catch { note = error.localizedDescription }
+                        }
+                    }
+                    Button("Remove SimplePrint Printer",role:.destructive) { removing = true }
+                }
+            }
+        }
+        Section {
+            Toggle("Open at login",isOn:Binding(get:{login},set:{ enabled in
+                do {
+                    if enabled { try SMAppService.mainApp.register() }
+                    else { try SMAppService.mainApp.unregister() }
+                    if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+                } catch { note = error.localizedDescription }
+                login = SMAppService.mainApp.status == .enabled
+            })).toggleStyle(.switch)
+            Destination(name:$name)
+            Picker("Default color",selection:$mono) {
+                Text("Black & white").tag(true)
+                Text("Color").tag(false)
+            }
+            Picker("Paper size",selection:$paper) {
+                Text("US Letter").tag("Letter")
+                Text("A4").tag("A4")
+            }
+            Toggle("Two-sided by default",isOn:$duplex).toggleStyle(.switch)
+            Toggle("Remember print settings",isOn:$remember).toggleStyle(.switch)
+        } header: { Text("Preferences") } footer: {
+            Text("Remember updates color, paper and sides after a job is sent. Closing Settings keeps SimplePrint running.")
+        }
+    }
+
+    @ViewBuilder var inventoryRows:some View {
+        if loading { ProgressView() }
+        else if list.isEmpty { Text("No physical printers found.").foregroundStyle(.secondary) }
+        ForEach(list) { p in
+            LabeledContent(p.name,value:(p.status.isEmpty ? "Unknown" : p.status) + (count[p.id].map { " · \($0) queued" } ?? ""))
+        }
+    }
+    @ViewBuilder var inventory:some View {
+        if list.isEmpty {
+            Section { inventoryRows; Button("Add a printer") { pane = .add } }
+        }
+        ForEach(list) { p in
+            Section {
+                HStack(spacing:12) {
+                    if let icon = p.icon { Image(nsImage:icon).resizable().scaledToFit().frame(width:48,height:48) }
+                    else { Image(systemName:"printer.fill").font(.title).foregroundStyle(.secondary).frame(width:48) }
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(p.name).font(.headline)
+                        Text([p.connection,p.status].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if p.id == name { Text("Preferred").foregroundStyle(Color.accentColor) }
+                }
+                LabeledContent("Queue",value:p.id)
+                LabeledContent("Model / driver",value:p.options["printer-make-and-model"] ?? "Unavailable")
+                if current == .drivers {
+                    LabeledContent("Connection",value:p.connection.isEmpty ? "Unknown" : p.connection)
+                    LabeledContent("macOS default",value:p.standard ? "Yes" : "No")
+                } else {
+                    if let jobs = count[p.id] { LabeledContent("Queued jobs",value:String(jobs)) }
+                    LabeledContent("Ink and toner",value:p.supplies.isEmpty ? "Not reported" : p.supplies)
+                    if name != p.id {
+                        Button("Use as SimplePrint destination") { name = p.id }.disabled(!p.available)
+                    } else { Button("Clear preferred destination") { name = "" } }
+                }
+            }
+        }
+        Button("Open Printers & Scanners",action:systemPrinters)
+    }
+    func systemPrinters() {
+        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Print-Scan-Settings.extension")!)
+    }
+    func configure() {
+        do {
+            guard let path = Bundle.main.path(forResource:"SimplePrint",ofType:"ppd") else { throw Failure("Missing printer definition.") }
+            if !active, (try? run("/usr/bin/lpstat",["-v","SimplePrint"])) != nil {
+                throw Failure("Another printer already uses this name.")
+            }
+            guard active == installed() else { active = installed(); return }
+            let args = active ? ["-x","SimplePrint"] : ["-p","SimplePrint","-E","-D","SimplePrint","-v",uri,"-P",path,"-o","printer-is-shared=false"]
+            try administer(args)
+            UserDefaults.standard.set(active ? nil : definition(),forKey:"installedDefinition")
+            active = installed()
+            pending = needsUpdate()
+            note = ""
+        } catch { note = error.localizedDescription }
+    }
+}

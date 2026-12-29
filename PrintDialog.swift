@@ -1,0 +1,554 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import PDFKit
+import Network
+import ServiceManagement
+
+struct Preview: NSViewRepresentable {
+    let doc: PDFDocument
+    final class Coordinator:NSObject {
+        weak var view:PDFView?
+        let badge = NSTextField(labelWithString:"")
+        let pill = NSView()
+        var hide:DispatchWorkItem?
+        @objc func scrolled(_ note:Notification) {
+            guard let view, let doc = view.document, let page = view.currentPage else { return }
+            let index = doc.index(for:page)
+            guard index < doc.pageCount else { return }
+            badge.stringValue = "  Page \(index+1) of \(doc.pageCount)  "
+            pill.isHidden = false
+            hide?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.pill.isHidden = true }
+            hide = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.5,execute:work)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context:Context) -> PDFView {
+        let view = PDFView()
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = .clear
+        view.pageBreakMargins = NSEdgeInsets(top:12,left:14,bottom:12,right:14)
+        let c = context.coordinator
+        c.view = view
+        let badge = c.badge
+        let pill = c.pill
+        pill.isHidden = true
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.alignment = .center
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.74).cgColor
+        pill.layer?.cornerRadius = 13
+        badge.textColor = .white
+        badge.font = .monospacedDigitSystemFont(ofSize:13,weight:.medium)
+        view.addSubview(pill)
+        pill.addSubview(badge)
+        NSLayoutConstraint.activate([
+            pill.centerXAnchor.constraint(equalTo:view.centerXAnchor),
+            pill.topAnchor.constraint(equalTo:view.topAnchor,constant:18),
+            pill.heightAnchor.constraint(equalToConstant:26),
+            badge.centerYAnchor.constraint(equalTo:pill.centerYAnchor),
+            badge.centerXAnchor.constraint(equalTo:pill.centerXAnchor),
+            pill.widthAnchor.constraint(equalTo:badge.widthAnchor,constant:12)
+        ])
+        NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:.PDFViewPageChanged,object:view)
+        if let clip = view.subviews.compactMap({$0 as? NSScrollView}).first?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:NSView.boundsDidChangeNotification,object:clip)
+        }
+        return view
+    }
+    func updateNSView(_ view:PDFView,context:Context) {
+        if view.document !== doc {
+            view.document = doc
+            view.autoScales = true
+        }
+    }
+}
+struct Destination: View {
+    @Binding var name:String
+    var readiness:(Bool)->Void = { _ in }
+    @State var showing = false
+    @State var devices = [Printer]()
+    @State var loaded = false
+    @State private var info = false
+    @State var refreshing = false
+    var body:some View {
+        VStack(alignment:.leading,spacing:7) {
+            HStack {
+                Text("Destination").fontWeight(.medium)
+                Spacer()
+                if let p = devices.first(where:{$0.id == name}) {
+                    Button { info.toggle() } label: {
+                        Image(systemName:"info.circle").frame(width:24,height:24)
+                    }.buttonStyle(.plain).help("Printer information").accessibilityLabel("Printer information")
+                    .popover(isPresented:$info) {
+                        VStack(alignment:.leading,spacing:12) {
+                            Text(p.name).font(.headline)
+                            if let model = p.options["printer-make-and-model"] { Text(model).foregroundStyle(.secondary) }
+                            LabeledContent("Status",value:p.status.isEmpty ? "Unknown" : p.status)
+                            if !p.connection.isEmpty { LabeledContent("Connection",value:p.connection) }
+                            LabeledContent("Queue",value:p.id)
+                            Divider()
+                            Text("Ink and toner").fontWeight(.medium)
+                            Text(p.supplies.isEmpty ? "Levels unavailable for this printer." : p.supplies)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }.padding(18).frame(width:320)
+                    }
+                }
+            }
+            Button {
+                showing = true
+                reload()
+            } label: {
+                HStack {
+                    Image(systemName:"printer")
+                    Text(devices.first(where:{$0.id == name}).map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
+                        .lineLimit(2)
+                    Spacer()
+                    Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                }.padding(5).contentShape(Rectangle())
+            }.popover(isPresented:$showing) {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        Text("Choose a printer").font(.headline)
+                        Spacer()
+                        Button(action:reload) { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }.buttonStyle(.plain).help("Refresh printers").accessibilityLabel("Refresh printers").disabled(refreshing)
+                    }
+                    if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
+                    ScrollView {
+                        VStack(spacing:2) {
+                            ForEach(devices) { p in
+                                Button {
+                                    name = p.id
+                                    readiness(p.available)
+                                    showing = false
+                                } label: {
+                                    HStack(spacing:12) {
+                                        if let icon = p.icon {
+                                            Image(nsImage:icon).resizable().scaledToFit().frame(width:32,height:32)
+                                        } else { Image(systemName:"printer").frame(width:32) }
+                                        VStack(alignment:.leading) {
+                                            Text(title(p))
+                                            Text([p.connection,p.status].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if name == p.id { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
+                                    }.padding(9).contentShape(Rectangle())
+                                }.buttonStyle(.plain).disabled(!p.available || refreshing)
+                            }
+                        }
+                    }.frame(height:min(320,CGFloat(devices.count)*66))
+                }.padding(18).frame(width:340)
+            }
+            if let p = devices.first(where:{$0.id == name}) {
+                HStack {
+                    if let icon = p.icon {
+                        Image(nsImage:icon).resizable().scaledToFit().frame(width:24,height:24)
+                    } else { Image(systemName:"printer") }
+                    Text([p.connection,p.status,p.standard ? "Default" : ""].filter{!$0.isEmpty}.joined(separator:" · "))
+                }.font(.callout).foregroundStyle(.secondary)
+            } else if loaded && devices.isEmpty {
+                Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
+            }
+
+        }.task {
+            while !Task.isCancelled {
+                reload()
+                try? await Task.sleep(nanoseconds:5_000_000_000)
+            }
+        }
+    }
+    func title(_ p:Printer) -> String {
+        let same = devices.filter { $0.name == p.name }
+        var label = p.name
+        if same.count > 1 {
+            let unique = !p.connection.isEmpty && same.filter{$0.connection == p.connection}.count == 1
+            label += " — " + (unique ? p.connection : p.id)
+        }
+        return label + (p.standard ? " (Default)" : "")
+    }
+    func reload() {
+        guard !refreshing else { return }
+        refreshing = true
+        DispatchQueue.global().async {
+            let found = printers()
+            DispatchQueue.main.async {
+                readiness(found.contains { $0.id == name && $0.available })
+                devices = found
+                loaded = true
+                refreshing = false
+            }
+        }
+    }
+}
+extension View {
+    @ViewBuilder func glassPanel() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular,in:RoundedRectangle(cornerRadius:24))
+        } else {
+            self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:22))
+        }
+    }
+}
+struct PageTile:View {
+    let doc:PDFDocument
+    let index:Int
+    let selected:Bool
+    let blank:Bool
+    let toggle:()->Void
+    @State var image:NSImage?
+    var body:some View {
+        Button(action:toggle) {
+            VStack(spacing:5) {
+                ZStack(alignment:.topTrailing) {
+                    Color.white
+                    if let image { Image(nsImage:image).resizable().scaledToFit() }
+                    Image(systemName:selected ? "checkmark.circle.fill" : "circle")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(selected ? Color.white : Color.gray,Color.accentColor)
+                        .background(Circle().fill(.white)).padding(3)
+                }.frame(width:60,height:76)
+                    .clipShape(RoundedRectangle(cornerRadius:5))
+                    .overlay(RoundedRectangle(cornerRadius:5).stroke(selected ? Color.accentColor : Color.secondary.opacity(0.4),lineWidth:1.5))
+                    .opacity(selected ? 1 : 0.55)
+                Text(blank ? "\(index+1) · Blank" : "\(index+1)").font(.caption.monospacedDigit())
+            }.padding(3).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel("Page \(index+1)")
+            .accessibilityValue(selected ? "Included" : "Excluded")
+            .help(selected ? "Click to exclude. Drag to reorder." : "Click to include. Drag to reorder.")
+            .task(id:index) {
+                await Task.yield()
+                if !Task.isCancelled { image = doc.page(at:index)?.thumbnail(of:CGSize(width:120,height:152),for:.cropBox) }
+            }
+    }
+}
+
+struct ChoiceRow:View {
+    let title:String
+    let first:String
+    let second:String
+    @Binding var value:Bool
+    var body:some View {
+        HStack(spacing:8) {
+            Text(title).frame(width:54,alignment:.leading)
+            HStack(spacing:2) {
+                segment(first,false)
+                segment(second,true)
+            }.padding(3).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+        }.accessibilityElement(children:.contain).accessibilityLabel(title)
+    }
+    func segment(_ label:String,_ flag:Bool) -> some View {
+        Button { value = flag } label: {
+            Text(label).font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.9)
+                .frame(maxWidth:.infinity).frame(height:26)
+                .background(value == flag ? Color(nsColor:.controlBackgroundColor) : Color.clear,in:RoundedRectangle(cornerRadius:7))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(value == flag ? .isSelected : [])
+    }
+}
+struct Job: View {
+    @State private var history:[PageEdits] = []
+    @State private var editingPages = false
+    @State private var scan = false
+    @State private var scanning = false
+    @State private var token = UUID().uuidString
+    private func remember() {
+        if history.count == 30 { history.removeFirst() }
+        history.append(format.edits)
+    }
+    private var strip:some View {
+        let included = Set(format.selection(source))
+        let order = format.edits.order.isEmpty ? Array(0..<source.pageCount) : format.edits.order
+        return VStack(spacing:6) {
+            HStack {
+                Text("Click to select · Drag to reorder").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Undo") {
+                    if let last = history.popLast() { format.edits = last }
+                }.disabled(history.isEmpty)
+                Button("Reset") { remember(); format.edits = PageEdits() }
+                    .disabled(format.edits == PageEdits())
+            }.controlSize(.small)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing:10) {
+                    ForEach(order,id:\.self) { id in
+                        PageTile(doc:source,index:id,selected:included.contains(id),blank:format.skipped.contains(id)) {
+                            remember()
+                            format.edits.overrides[id] = !included.contains(id)
+                        }
+                        .draggable(token + "/" + String(id))
+                        .dropDestination(for:String.self) { values, _ in
+                            guard let value = values.first, value.hasPrefix(token+"/"),
+                                  let from = Int(value.dropFirst(token.count+1)), from != id,
+                                  (0..<source.pageCount).contains(from) else { return false }
+                            remember()
+                            format.edits.move(from,to:id,count:source.pageCount)
+                            return true
+                        }
+                    }
+                }.padding(.horizontal,3)
+            }.frame(height:116)
+        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+    }
+    private var canvas:some View {
+        VStack(spacing:8) {
+            HStack {
+                Button { editingPages.toggle() } label: {
+                    Label(editingPages ? "Done" : "Edit pages",systemImage:"rectangle.stack")
+                }.disabled(scanning)
+                Spacer()
+                if scanning { ProgressView().controlSize(.small) }
+                else if scan { Text("\(format.skipped.count) blank").font(.caption).foregroundStyle(.secondary) }
+                Toggle("Skip blank pages",isOn:$scan).toggleStyle(.switch).controlSize(.small)
+            }
+            Group {
+                if rendered != layout {
+                    ProgressView("Preparing preview…")
+                } else if let result {
+                    Preview(doc:result).saturation(format.mono ? 0 : 1)
+                } else {
+                    Text(format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
+                        .foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if editingPages { strip.disabled(scanning) }
+        }.disabled(busy)
+        .task(id:scan) {
+            format.skipped = []
+            scanning = scan
+            guard scan else { return }
+            let input = bytes
+            let work = Task.detached(priority:.utility) { () -> Set<Int> in
+                var blank = Set<Int>()
+                guard let document = PDFDocument(data:input) else { return blank }
+                for i in 0..<document.pageCount {
+                    if Task.isCancelled { break }
+                    autoreleasepool {
+                        if let page = document.page(at:i), looksBlank(page) { blank.insert(i) }
+                    }
+                }
+                return blank
+            }
+            let found = await withTaskCancellationHandler(operation:{ await work.value },onCancel:{ work.cancel() })
+            guard !Task.isCancelled else { return }
+            format.skipped = found
+            scanning = false
+            if !found.isEmpty { editingPages = true }
+        }
+    }
+    private func copyButton(_ symbol:String,_ change:Int) -> some View {
+        Button { quantity = String(min(99,max(1,copies+change))) } label: {
+            Image(systemName:symbol).font(.system(size:12,weight:.semibold))
+                .frame(width:28,height:28).background(.quaternary,in:Circle()).contentShape(Circle())
+        }.buttonStyle(.plain)
+            .disabled(change < 0 ? copies <= 1 : copies >= 99)
+            .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
+    }
+    let source:PDFDocument
+    let bytes:Data
+    let close:()->Void
+    @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
+    @State var format = Format.preferred()
+    @State var quantity = "1"
+    var copies:Int { guard let n = Int(quantity), (1...99).contains(n) else { return 0 }; return n }
+    @State var ready = false
+    @State var rendered:Format?
+    @State var output:Data?
+    var layout:Format { var value = format; value.mono = false; return value }
+    @State var twoSided = UserDefaults.standard.bool(forKey:"duplex")
+    @State var flip = FlipEdge.automatic
+    @State var quality = 0
+    @State var collate = true
+    var duplex:String { flip.sides(twoSided:twoSided,landscape:format.landscape) }
+    @State var expanded = false
+    @State var result:PDFDocument?
+    @State var error = ""
+    @State var busy = false
+    var body:some View {
+        HStack(spacing:16) {
+            canvas
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Text("Print").font(.title2.weight(.semibold))
+                    Spacer()
+                    Button { app.settings() } label: { Image(systemName:"gearshape").frame(width:26,height:26) }
+                        .buttonStyle(.plain).help("Settings (⌘,)").accessibilityLabel("Settings")
+                        .keyboardShortcut(",",modifiers:.command)
+                }
+                ScrollView {
+                    VStack(alignment:.leading,spacing:14) {
+                        Destination(name:$name,readiness:{ ready = $0 })
+                        Picker("Pages",selection:$format.parity) {
+                            Text("All (\(source.pageCount))").tag(0)
+                            Text("Odd pages").tag(1)
+                            Text("Even pages").tag(2)
+                            Text("Custom").tag(3)
+                        }
+                        .onChange(of:format.parity) { _,_ in
+                            format.edits.overrides.removeAll()
+                            history.removeAll()
+                        }
+                        if format.parity == 3 {
+                            TextField("1–3, 5",text:$format.range).accessibilityLabel("Page range")
+                        }
+                        HStack {
+                            Text("Copies")
+                            Spacer()
+                            copyButton("minus",-1)
+                            TextField("1",text:$quantity).textFieldStyle(.plain).monospacedDigit().frame(width:48,height:28).background(.quaternary,in:RoundedRectangle(cornerRadius:8)).multilineTextAlignment(.center).accessibilityLabel("Copies")
+                            copyButton("plus",1)
+                        }
+                        if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
+                        Divider()
+                        ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
+                        ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 }))
+                        ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided)
+                        Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
+                            .help("Lighten text and images.")
+                        Divider()
+                        Button {
+                            withAnimation(.easeInOut(duration:0.16)) { expanded.toggle() }
+                        } label: {
+                            HStack {
+                                Text("Advanced").fontWeight(.medium)
+                                Spacer()
+                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                            }.padding(.horizontal,3).frame(maxWidth:.infinity,minHeight:44)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                        if expanded { advanced }
+
+                    }.padding(4)
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                HStack {
+                    let count = format.selection(source).count
+                    let total = count * copies
+                    let sheets = format.sheets(count,copies:copies,duplex:twoSided)
+                    VStack(alignment:.leading) {
+                        Text("\(sheets) \(sheets == 1 ? "sheet" : "sheets")")
+                        Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
+                        .buttonStyle(.plain).help("Save PDF (⌘S)").accessibilityLabel("Save PDF")
+                        .keyboardShortcut("s",modifiers:.command)
+                        .disabled(scanning || rendered != layout || output == nil)
+                    Button("Cancel",action:close).keyboardShortcut(.cancelAction)
+                    Button(busy ? "Sending…" : "Print",action:submit)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
+                }.controlSize(.large)
+            }.padding(22).frame(width:368).glassPanel().disabled(busy)
+        }.padding(16).background(.thinMaterial)
+         .task(id:layout) {
+            let plan = layout
+            let input = bytes
+            if source.pageCount <= 4 && plan.unchanged(source) {
+                output = bytes
+                result = source
+                rendered = plan
+                return
+            }
+            if rendered != nil { try? await Task.sleep(nanoseconds:80_000_000) }
+            guard !Task.isCancelled else { return }
+            let task = Task.detached(priority:.userInitiated) { () -> Data? in
+                guard let doc = PDFDocument(data:input) else { return nil }
+                if plan.unchanged(doc) { return input }
+                return plan.render(doc)
+            }
+            let data = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
+            guard !Task.isCancelled else { return }
+            output = data
+            result = data.flatMap { PDFDocument(data:$0) }
+            rendered = plan
+        }
+    }
+    private var advanced:some View {
+        VStack(alignment:.leading,spacing:16) {
+            Picker("Flip on",selection:$flip) {
+                Text(format.landscape ? "Auto (short edge)" : "Auto (long edge)").tag(FlipEdge.automatic)
+                Text("Long edge").tag(FlipEdge.long)
+                Text("Short edge").tag(FlipEdge.short)
+            }.disabled(!twoSided)
+            Picker("Paper",selection:$format.paper) {
+                Text("US Letter").tag("Letter")
+                Text("A4").tag("A4")
+            }
+            Picker("Pages per sheet",selection:$format.perSheet) {
+                ForEach([1,2,4,6,9,16],id:\.self) { n in Text("\(n)").tag(n) }
+            }
+            HStack {
+                Text("Scale")
+                Slider(value:$format.scale,in:10...200,step:1).accessibilityLabel("Scale")
+                Text("\(Int(format.scale))%").monospacedDigit()
+                Button("Fit") { format.scale = 100 }
+            }
+
+            Picker("Quality",selection:$quality) {
+                Text("Printer default").tag(0)
+                Text("Draft").tag(3)
+                Text("Normal").tag(4)
+                Text("High").tag(5)
+            }
+            Toggle("Reverse page order",isOn:$format.reverse)
+            Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
+        }
+    }
+    func exportPDF() {
+        guard let data = output, rendered == layout, !scanning else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "SimplePrint.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let gray = format.mono
+        busy = true
+        error = ""
+        DispatchQueue.global(qos:.userInitiated).async {
+            do {
+                let pdf = gray ? try grayscalePDF(data) : data
+                try pdf.write(to:url,options:.atomic)
+            } catch {
+                DispatchQueue.main.async { self.error = error.localizedDescription }
+            }
+            DispatchQueue.main.async { busy = false }
+        }
+    }
+    func submit() {
+        guard !scanning, ready, copies > 0, rendered == layout, let data = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
+        let queue = name
+        var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
+                    "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
+                    "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
+        if quality != 0 { args += ["-o","print-quality="+String(quality)] }
+        if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
+        let arguments = args
+        busy = true
+        DispatchQueue.global().async {
+            do {
+                guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
+                try data.write(to:file,options:.withoutOverwriting)
+                defer { try? FileManager.default.removeItem(at:file) }
+                try run("/usr/bin/lp",arguments+[file.path])
+                DispatchQueue.main.async {
+                    let prefs = UserDefaults.standard
+                    if prefs.bool(forKey:"remember") {
+                        prefs.set(format.mono,forKey:"mono")
+                        prefs.set(format.paper,forKey:"paper")
+                        prefs.set(twoSided,forKey:"duplex")
+                    }
+                    close()
+                }
+            } catch {
+                DispatchQueue.main.async { self.error = error.localizedDescription; busy = false }
+            }
+        }
+    }
+}
+

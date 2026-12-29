@@ -43,10 +43,20 @@ struct Printer:Identifiable {
     var available:Bool {
         !["Offline","Paused","Jobs paused"].contains(status) && options["printer-state"] != "5"
     }
+    var supplies:String {
+        let names = (options["marker-names"] ?? "").components(separatedBy:",")
+        return (options["marker-levels"] ?? "").split(separator:",").enumerated().compactMap { index, value -> String? in
+            guard let level = Int(value), (0...100).contains(level) else { return nil }
+            let title = index < names.count && !names[index].isEmpty ? names[index] : "Supply \(index+1)"
+            return "\(title) \(level)%"
+        }.joined(separator:" · ")
+    }
     var status:String {
         let reasons = options["printer-state-reasons"] ?? ""
         if ["offline","not-connected","printer-unreachable","connecting-to-device","shutdown"].contains(where:{ reasons.contains($0) }) { return "Offline" }
         if options["printer-is-accepting-jobs"] == "false" { return "Jobs paused" }
+        if reasons.contains("media-jam") { return "Paper jam" }
+        if reasons.contains("cover-open") { return "Cover open" }
         if reasons.contains("marker-supply-empty") { return "Replace ink or toner" }
         if reasons.contains("media-empty") { return "Out of paper" }
         if reasons.contains("marker-supply-low") || reasons.contains("toner-low") { return "Low ink or toner" }
@@ -107,7 +117,47 @@ enum FlipEdge:String, CaseIterable {
         return shortEdge ? "two-sided-short-edge" : "two-sided-long-edge"
     }
 }
+// A conservative test: retain pages with text, annotations or even a small mark.
+func looksBlank(_ page:PDFPage) -> Bool {
+    guard page.annotations.isEmpty,
+          (page.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+          let ref = page.pageRef,
+          let ctx = CGContext(data:nil,width:512,height:512,bitsPerComponent:8,bytesPerRow:512,
+                              space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+          let buffer = ctx.data else { return false }
+    let box = CGRect(x:0,y:0,width:512,height:512)
+    ctx.setFillColor(gray:1,alpha:1)
+    ctx.fill(box)
+    ctx.concatenate(ref.getDrawingTransform(.cropBox,rect:box,rotate:0,preserveAspectRatio:true))
+    ctx.drawPDFPage(ref)
+    ctx.flush()
+    return !UnsafeRawBufferPointer(start:buffer,count:512*512).contains { $0 < 253 }
+}
+
+struct PageEdits:Equatable {
+    var order:[Int] = []
+    var overrides:[Int:Bool] = [:]
+    mutating func move(_ id:Int, to target:Int, count:Int) {
+        if order.isEmpty { order = Array(0..<count) }
+        guard let a = order.firstIndex(of:id), let b = order.firstIndex(of:target) else { return }
+        order.remove(at:a)
+        order.insert(id,at:b)
+    }
+}
+
 struct Format: Equatable {
+    var edits = PageEdits()
+    var skipped = Set<Int>()
+    var economy = false
+    func unchanged(_ doc:PDFDocument) -> Bool {
+        guard self == Format() else { return false }
+        for i in 0..<doc.pageCount {
+            guard !Task.isCancelled, let page = doc.page(at:i), page.rotation == 0,
+                  page.bounds(for:.cropBox) == CGRect(x:0,y:0,width:612,height:792),
+                  page.bounds(for:.mediaBox) == page.bounds(for:.cropBox) else { return false }
+        }
+        return true
+    }
     var landscape = false
     var paper = "Letter"
     var scale = 100.0
@@ -124,6 +174,11 @@ struct Format: Equatable {
     func selection(_ doc:PDFDocument) -> [Int] {
         var ids = (custom || parity == 3) ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
         if parity == 1 || parity == 2 { ids = ids.filter { $0 % 2 == parity - 1 } }
+        if !edits.overrides.isEmpty || !edits.order.isEmpty || !skipped.isEmpty {
+            let eligible = Set(ids).subtracting(skipped)
+            let sequence = edits.order.isEmpty ? Array(0..<doc.pageCount) : edits.order
+            ids = sequence.filter { edits.overrides[$0] ?? eligible.contains($0) }
+        }
         if reverse { ids.reverse() }
         return ids
     }
@@ -153,7 +208,13 @@ struct Format: Equatable {
             ctx.clip(to:page.getBoxRect(.cropBox))
             ctx.drawPDFPage(page)
             ctx.restoreGState()
-            if slot == perSheet-1 || index == ids.count-1 { ctx.endPDFPage() }
+            if slot == perSheet-1 || index == ids.count-1 {
+                if economy {
+                    ctx.setFillColor(gray:1,alpha:0.22)
+                    ctx.fill(rect)
+                }
+                ctx.endPDFPage()
+            }
         }
         ctx.closePDF()
         return data as Data
@@ -278,7 +339,15 @@ struct Destination: View {
             } else if loaded && devices.isEmpty {
                 Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
             }
-        }.onAppear(perform:reload)
+            if let p = devices.first(where:{$0.id == name}), !p.supplies.isEmpty {
+                Text(p.supplies).font(.caption).foregroundStyle(.secondary)
+            }
+        }.task {
+            while !Task.isCancelled {
+                reload()
+                try? await Task.sleep(nanoseconds:5_000_000_000)
+            }
+        }
     }
     func title(_ p:Printer) -> String {
         let same = devices.filter { $0.name == p.name }
@@ -312,7 +381,138 @@ extension View {
         }
     }
 }
+struct PageTile:View {
+    let doc:PDFDocument
+    let index:Int
+    let selected:Bool
+    let blank:Bool
+    let toggle:()->Void
+    @State var image:NSImage?
+    var body:some View {
+        Button(action:toggle) {
+            VStack(spacing:5) {
+                ZStack(alignment:.topTrailing) {
+                    Color.white
+                    if let image { Image(nsImage:image).resizable().scaledToFit() }
+                    Image(systemName:selected ? "checkmark.circle.fill" : "circle")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(selected ? Color.white : Color.gray,Color.accentColor)
+                        .background(Circle().fill(.white)).padding(3)
+                }.frame(width:60,height:76)
+                    .clipShape(RoundedRectangle(cornerRadius:5))
+                    .overlay(RoundedRectangle(cornerRadius:5).stroke(selected ? Color.accentColor : Color.secondary.opacity(0.4),lineWidth:1.5))
+                    .opacity(selected ? 1 : 0.55)
+                Text(blank ? "\(index+1) · Blank" : "\(index+1)").font(.caption.monospacedDigit())
+            }.padding(3).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel("Page \(index+1)")
+            .accessibilityValue(selected ? "Included" : "Excluded")
+            .help(selected ? "Click to exclude. Drag to reorder." : "Click to include. Drag to reorder.")
+            .task(id:index) {
+                await Task.yield()
+                if !Task.isCancelled { image = doc.page(at:index)?.thumbnail(of:CGSize(width:120,height:152),for:.cropBox) }
+            }
+    }
+}
+
 struct Job: View {
+    @State private var history:[PageEdits] = []
+    @State private var editingPages = false
+    @State private var scan = false
+    @State private var scanning = false
+    @State private var token = UUID().uuidString
+    private func remember() {
+        if history.count == 30 { history.removeFirst() }
+        history.append(format.edits)
+    }
+    private var strip:some View {
+        let included = Set(format.selection(source))
+        let order = format.edits.order.isEmpty ? Array(0..<source.pageCount) : format.edits.order
+        return VStack(spacing:6) {
+            HStack {
+                Text("Click to select · Drag to reorder").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Undo") {
+                    if let last = history.popLast() { format.edits = last }
+                }.disabled(history.isEmpty)
+                Button("Reset") { remember(); format.edits = PageEdits() }
+                    .disabled(format.edits == PageEdits())
+            }.controlSize(.small)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing:10) {
+                    ForEach(order,id:\.self) { id in
+                        PageTile(doc:source,index:id,selected:included.contains(id),blank:format.skipped.contains(id)) {
+                            remember()
+                            format.edits.overrides[id] = !included.contains(id)
+                        }
+                        .draggable(token + "/" + String(id))
+                        .dropDestination(for:String.self) { values, _ in
+                            guard let value = values.first, value.hasPrefix(token+"/"),
+                                  let from = Int(value.dropFirst(token.count+1)), from != id,
+                                  (0..<source.pageCount).contains(from) else { return false }
+                            remember()
+                            format.edits.move(from,to:id,count:source.pageCount)
+                            return true
+                        }
+                    }
+                }.padding(.horizontal,3)
+            }.frame(height:116)
+        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+    }
+    private var canvas:some View {
+        VStack(spacing:8) {
+            HStack {
+                Button { editingPages.toggle() } label: {
+                    Label(editingPages ? "Done" : "Edit pages",systemImage:"rectangle.stack")
+                }.disabled(scanning)
+                Spacer()
+                if scanning { ProgressView().controlSize(.small) }
+                else if scan { Text("\(format.skipped.count) blank").font(.caption).foregroundStyle(.secondary) }
+                Toggle("Skip blank pages",isOn:$scan).toggleStyle(.switch).controlSize(.small)
+            }
+            Group {
+                if rendered != layout {
+                    ProgressView("Preparing preview…")
+                } else if let result {
+                    Preview(doc:result).saturation(format.mono ? 0 : 1)
+                } else {
+                    Text(format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
+                        .foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if editingPages { strip.disabled(scanning) }
+        }.disabled(busy)
+        .task(id:scan) {
+            format.skipped = []
+            scanning = scan
+            guard scan else { return }
+            let input = bytes
+            let work = Task.detached(priority:.utility) { () -> Set<Int> in
+                var blank = Set<Int>()
+                guard let document = PDFDocument(data:input) else { return blank }
+                for i in 0..<document.pageCount {
+                    if Task.isCancelled { break }
+                    autoreleasepool {
+                        if let page = document.page(at:i), looksBlank(page) { blank.insert(i) }
+                    }
+                }
+                return blank
+            }
+            let found = await withTaskCancellationHandler(operation:{ await work.value },onCancel:{ work.cancel() })
+            guard !Task.isCancelled else { return }
+            format.skipped = found
+            scanning = false
+            if !found.isEmpty { editingPages = true }
+        }
+    }
+    private func copyButton(_ symbol:String,_ change:Int) -> some View {
+        Button { quantity = String(min(99,max(1,copies+change))) } label: {
+            Image(systemName:symbol).font(.system(size:12,weight:.semibold))
+                .frame(width:28,height:28).background(.quaternary,in:Circle()).contentShape(Circle())
+        }.buttonStyle(.plain)
+            .disabled(change < 0 ? copies <= 1 : copies >= 99)
+            .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
+    }
     let source:PDFDocument
     let bytes:Data
     let close:()->Void
@@ -335,19 +535,17 @@ struct Job: View {
     @State var busy = false
     var body:some View {
         HStack(spacing:16) {
-            Group {
-                if rendered != layout {
-                    ProgressView("Preparing preview…")
-                } else if let result {
-                    Preview(doc:result).saturation(format.mono ? 0 : 1)
-                } else {
-                    Text(format.parity != 3 ? "No matching pages. Check Pages." : "Enter pages from 1 to \(source.pageCount)").foregroundStyle(.secondary)
+            canvas
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Text("Print").font(.title2.weight(.semibold))
+                    Spacer()
+                    Button { app.settings() } label: { Image(systemName:"gearshape").frame(width:26,height:26) }
+                        .buttonStyle(.plain).help("Settings (⌘,)").accessibilityLabel("Settings")
+                        .keyboardShortcut(",",modifiers:.command)
                 }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            VStack(alignment:.leading,spacing:16) {
-                Label("Print",systemImage:"printer").font(.title2.weight(.semibold))
                 ScrollView {
-                    VStack(alignment:.leading,spacing:19) {
+                    VStack(alignment:.leading,spacing:14) {
                         Destination(name:$name,readiness:{ ready = $0 })
                         Picker("Pages",selection:$format.parity) {
                             Text("All (\(source.pageCount))").tag(0)
@@ -355,15 +553,19 @@ struct Job: View {
                             Text("Even pages").tag(2)
                             Text("Custom").tag(3)
                         }
+                        .onChange(of:format.parity) { _,_ in
+                            format.edits.overrides.removeAll()
+                            history.removeAll()
+                        }
                         if format.parity == 3 {
                             TextField("1–3, 5",text:$format.range).accessibilityLabel("Page range")
                         }
                         HStack {
                             Text("Copies")
                             Spacer()
-                            Button { quantity = String(max(1,copies-1)) } label: { Image(systemName:"minus") }.disabled(copies <= 1).accessibilityLabel("Fewer copies")
-                            TextField("1",text:$quantity).frame(width:50).multilineTextAlignment(.center).accessibilityLabel("Copies")
-                            Button { quantity = String(min(99,copies+1)) } label: { Image(systemName:"plus") }.disabled(copies >= 99).accessibilityLabel("More copies")
+                            copyButton("minus",-1)
+                            TextField("1",text:$quantity).textFieldStyle(.plain).monospacedDigit().frame(width:48,height:28).background(.quaternary,in:RoundedRectangle(cornerRadius:8)).multilineTextAlignment(.center).accessibilityLabel("Copies")
+                            copyButton("plus",1)
                         }
                         if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
@@ -375,6 +577,8 @@ struct Job: View {
                             Text("Color").tag(false)
                             Text("Black & white").tag(true)
                         }.pickerStyle(.segmented)
+                        Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
+                            .help("Lighten the printed page, including photos and text.")
                         Picker("Sides",selection:$twoSided) {
                             Text("One-sided").tag(false)
                             Text("Two-sided").tag(true)
@@ -409,7 +613,7 @@ struct Job: View {
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
                     Button(busy ? "Sending…" : "Print",action:submit)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(!ready || copies == 0 || rendered != layout || result == nil)
+                        .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
                 }.controlSize(.large)
             }.padding(22).frame(width:350).glassPanel().disabled(busy)
         }.padding(16).background(.thinMaterial)
@@ -420,6 +624,7 @@ struct Job: View {
             guard !Task.isCancelled else { return }
             let task = Task.detached(priority:.userInitiated) { () -> Data? in
                 guard let doc = PDFDocument(data:input) else { return nil }
+                if plan.unchanged(doc) { return input }
                 return plan.render(doc)
             }
             let data = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
@@ -461,7 +666,7 @@ struct Job: View {
         }
     }
     func submit() {
-        guard ready, copies > 0, rendered == layout, let data = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
+        guard !scanning, ready, copies > 0, rendered == layout, let data = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
         let queue = name
         var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
@@ -533,6 +738,7 @@ struct SettingsPane:View {
 final class Receiver {
     var data = Data()
     var announced = false
+    let connected = ProcessInfo.processInfo.systemUptime
     var panel:NSWindow?
     let connection:NWConnection
     init(_ c:NWConnection) { connection = c }
@@ -545,7 +751,7 @@ final class Receiver {
             if let chunk { data.append(chunk) }
             if !announced && data.starts(with:Data("%PDF-".utf8)) {
                 announced = true
-                DispatchQueue.main.async { [self] in panel = app.beginJob() }
+                DispatchQueue.main.async { [self] in panel = app.beginJob(); NSLog("SimplePrint connection to panel: %.1f ms", (ProcessInfo.processInfo.systemUptime-connected)*1000) }
             }
             if done && data.isEmpty { connection.cancel(); return }
             if err != nil || data.count > 128*1024*1024 {
@@ -570,6 +776,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var listener:NWListener?
     var windows = [NSWindow]()
     var prefs:NSWindow?
+    var standby:NSWindow?
     func applicationDidFinishLaunching(_ notification:Notification) {
         do {
             let params = NWParameters.tcp
@@ -581,6 +788,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if case .failed(let error) = state { self.alert(error.localizedDescription) }
             }
             server.start(queue:.main)
+            standby = prepareJob()
+            NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
+                if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                   event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {
+                    self.settings()
+                    return nil
+                }
+                return event
+            }
             let launch = NSAppleEventManager.shared().currentAppleEvent
             let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
             if !installed() || !login { settings() }
@@ -598,13 +814,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         w.setContentSize(w.contentView!.fittingSize)
         present(w)
     }
-    func beginJob() -> NSWindow {
+    func prepareJob() -> NSWindow {
         let w = window("SimplePrint")
         w.styleMask.insert(.resizable)
         w.contentView = NSHostingView(rootView:ProgressView("Receiving document…").frame(maxWidth:.infinity,maxHeight:.infinity))
         w.contentMinSize = NSSize(width:740,height:510)
         w.setContentSize(NSSize(width:960,height:650))
+        w.animationBehavior = .none
+        w.contentView?.layoutSubtreeIfNeeded()
+        return w
+    }
+    func beginJob() -> NSWindow {
+        let w = standby ?? prepareJob()
+        standby = nil
         present(w)
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+            guard let self, self.standby == nil else { return }
+            self.standby = self.prepareJob()
+        }
         return w
     }
     func show(_ doc:PDFDocument,_ bytes:Data,in w:NSWindow) {
@@ -677,6 +904,33 @@ if CommandLine.arguments.contains("--test") {
     precondition(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
     precondition(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
     precondition(usb.available)
+    var plan = Format()
+    plan.edits.move(1,to:0,count:2)
+    precondition(plan.selection(doc) == [1,0])
+    plan.skipped = [1]
+    precondition(plan.selection(doc) == [0])
+    plan.edits.overrides[1] = true
+    plan.edits.overrides[0] = false
+    precondition(plan.selection(doc) == [1])
+    plan.economy = true
+    let sample = NSMutableData()
+    var box = CGRect(x:0,y:0,width:612,height:792)
+    let sink = CGDataConsumer(data:sample as CFMutableData)!
+    let writer = CGContext(consumer:sink,mediaBox:&box,nil)!
+    writer.beginPDFPage(nil)
+    writer.endPDFPage()
+    writer.beginPDFPage(nil)
+    writer.setFillColor(gray:0,alpha:1)
+    writer.fill(CGRect(x:100,y:100,width:4,height:4))
+    writer.endPDFPage()
+    writer.closePDF()
+    let testDoc = PDFDocument(data:sample as Data)!
+    precondition(looksBlank(testDoc.page(at:0)!))
+    precondition(!looksBlank(testDoc.page(at:1)!))
+    precondition(Format().unchanged(testDoc) && !plan.unchanged(testDoc))
+    let light = PDFDocument(data:plan.render(testDoc)!)!
+    precondition(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
+    precondition(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")
     exit(0)
 }
 let app = App()

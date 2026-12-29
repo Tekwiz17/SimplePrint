@@ -26,6 +26,16 @@ Press **⌘P**, select **SimplePrint**, leave all pages and one copy selected, t
 | Sides | Two-sided defaults to long-edge binding in portrait and short-edge in landscape. Override it under Advanced. |
 | Preview | Scroll for a temporary page indicator. The sheet estimate includes copies, page layout and duplex. |
 
+### Edit pages
+
+Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Drag it onto another thumbnail to move it to that position. Undo restores the last edit. Reset clears manual changes. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
+
+**Skip blank pages** scans locally when enabled. The scan keeps pages with text, annotations or visible marks. Check the thumbnails before printing, especially for faint scans and intentional blank backs. Click a skipped page to restore it.
+
+**Save ink** lightens the output with a 22% white overlay. This affects text and images. Actual ink savings depend on the driver and media.
+
+**⌘,** opens Settings without closing the job. While the panel is open, printer status refreshes every five seconds. Supply levels appear when provided by the queue.
+
 ### Advanced
 
 - **Paper** supports US Letter and A4.
@@ -43,6 +53,10 @@ Open SimplePrint again for Settings. If the preview never opens, check that the 
 Use on a trusted single-user Mac. The system-wide printer sends PDFs to an unauthenticated socket on 127.0.0.1 port 49371. Other local processes can submit jobs or receive them if they take the port while the app is closed. Avoid sensitive documents. The receiver accepts up to 128 MiB. SimplePrint deletes its temporary output after submission. CUPS may spool documents to disk.
 
 To uninstall, disable Open at login, remove the SimplePrint printer in Settings, quit and delete the app.
+
+## Startup timing
+
+SimplePrint prepares a spare window in memory and reuses incoming PDFs for unchanged portrait Letter jobs. Search Console for “SimplePrint connection to panel” to see the interval from the local connection to showing the window. This excludes time in the originating app and CUPS before the connection, and the remaining preview work.
 
 ## Build
 

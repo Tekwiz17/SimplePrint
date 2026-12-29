@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PDFKit
 import Network
 import ServiceManagement
@@ -225,15 +226,16 @@ struct Preview: NSViewRepresentable {
     final class Coordinator:NSObject {
         weak var view:PDFView?
         let badge = NSTextField(labelWithString:"")
+        let pill = NSView()
         var hide:DispatchWorkItem?
         @objc func scrolled(_ note:Notification) {
             guard let view, let doc = view.document, let page = view.currentPage else { return }
             let index = doc.index(for:page)
             guard index < doc.pageCount else { return }
             badge.stringValue = "  Page \(index+1) of \(doc.pageCount)  "
-            badge.isHidden = false
+            pill.isHidden = false
             hide?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.badge.isHidden = true }
+            let work = DispatchWorkItem { [weak self] in self?.pill.isHidden = true }
             hide = work
             DispatchQueue.main.asyncAfter(deadline:.now()+1.5,execute:work)
         }
@@ -247,15 +249,26 @@ struct Preview: NSViewRepresentable {
         let c = context.coordinator
         c.view = view
         let badge = c.badge
-        badge.isHidden = true
+        let pill = c.pill
+        pill.isHidden = true
+        pill.translatesAutoresizingMaskIntoConstraints = false
         badge.translatesAutoresizingMaskIntoConstraints = false
-        badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.74).cgColor
-        badge.layer?.cornerRadius = 10
+        badge.alignment = .center
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.74).cgColor
+        pill.layer?.cornerRadius = 13
         badge.textColor = .white
         badge.font = .monospacedDigitSystemFont(ofSize:13,weight:.medium)
-        view.addSubview(badge)
-        NSLayoutConstraint.activate([badge.centerXAnchor.constraint(equalTo:view.centerXAnchor),badge.topAnchor.constraint(equalTo:view.topAnchor,constant:18),badge.heightAnchor.constraint(equalToConstant:22)])
+        view.addSubview(pill)
+        pill.addSubview(badge)
+        NSLayoutConstraint.activate([
+            pill.centerXAnchor.constraint(equalTo:view.centerXAnchor),
+            pill.topAnchor.constraint(equalTo:view.topAnchor,constant:18),
+            pill.heightAnchor.constraint(equalToConstant:26),
+            badge.centerYAnchor.constraint(equalTo:pill.centerYAnchor),
+            badge.centerXAnchor.constraint(equalTo:pill.centerXAnchor),
+            pill.widthAnchor.constraint(equalTo:badge.widthAnchor,constant:12)
+        ])
         NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:.PDFViewPageChanged,object:view)
         if let clip = view.subviews.compactMap({$0 as? NSScrollView}).first?.contentView {
             clip.postsBoundsChangedNotifications = true
@@ -276,14 +289,31 @@ struct Destination: View {
     @State var showing = false
     @State var devices = [Printer]()
     @State var loaded = false
+    @State private var info = false
     @State var refreshing = false
     var body:some View {
         VStack(alignment:.leading,spacing:7) {
             HStack {
                 Text("Destination").fontWeight(.medium)
                 Spacer()
-                Button(action:reload) { Image(systemName:"arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Refresh printers").disabled(refreshing)
+                if let p = devices.first(where:{$0.id == name}) {
+                    Button { info.toggle() } label: {
+                        Image(systemName:"info.circle").frame(width:24,height:24)
+                    }.buttonStyle(.plain).help("Printer information").accessibilityLabel("Printer information")
+                    .popover(isPresented:$info) {
+                        VStack(alignment:.leading,spacing:12) {
+                            Text(p.name).font(.headline)
+                            if let model = p.options["printer-make-and-model"] { Text(model).foregroundStyle(.secondary) }
+                            LabeledContent("Status",value:p.status.isEmpty ? "Unknown" : p.status)
+                            if !p.connection.isEmpty { LabeledContent("Connection",value:p.connection) }
+                            LabeledContent("Queue",value:p.id)
+                            Divider()
+                            Text("Ink and toner").fontWeight(.medium)
+                            Text(p.supplies.isEmpty ? "Levels unavailable for this printer." : p.supplies)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }.padding(18).frame(width:320)
+                    }
+                }
             }
             Button {
                 showing = true
@@ -301,7 +331,7 @@ struct Destination: View {
                     HStack {
                         Text("Choose a printer").font(.headline)
                         Spacer()
-                        Button("Refresh",action:reload).disabled(refreshing)
+                        Button(action:reload) { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }.buttonStyle(.plain).help("Refresh printers").accessibilityLabel("Refresh printers").disabled(refreshing)
                     }
                     if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
                     ScrollView {
@@ -339,9 +369,7 @@ struct Destination: View {
             } else if loaded && devices.isEmpty {
                 Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
             }
-            if let p = devices.first(where:{$0.id == name}), !p.supplies.isEmpty {
-                Text(p.supplies).font(.caption).foregroundStyle(.secondary)
-            }
+
         }.task {
             while !Task.isCancelled {
                 reload()
@@ -415,6 +443,54 @@ struct PageTile:View {
     }
 }
 
+func grayscale(_ data:Data) throws -> Data {
+    let failure = Failure("Couldn’t save this PDF in black and white.")
+    let output = NSMutableData()
+    guard let doc = PDFDocument(data:data),let sink = CGDataConsumer(data:output as CFMutableData),
+          let pdf = CGContext(consumer:sink,mediaBox:nil,nil) else { throw failure }
+    for index in 0..<doc.pageCount {
+        try autoreleasepool {
+            guard let page = doc.page(at:index)?.pageRef else { throw failure }
+            var box = page.getBoxRect(.mediaBox)
+            let bounds = NSData(bytes:&box,length:MemoryLayout<CGRect>.size)
+            guard let bitmap = CGContext(data:nil,width:Int(box.width*3),height:Int(box.height*3),bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0) else { throw failure }
+            bitmap.scaleBy(x:3,y:3)
+            bitmap.setFillColor(gray:1,alpha:1)
+            bitmap.fill(box)
+            bitmap.drawPDFPage(page)
+            guard let image = bitmap.makeImage() else { throw failure }
+            pdf.beginPDFPage([kCGPDFContextMediaBox as String:bounds] as CFDictionary)
+            pdf.draw(image,in:box)
+            pdf.endPDFPage()
+        }
+    }
+    pdf.closePDF()
+    return output as Data
+}
+
+struct ChoiceRow:View {
+    let title:String
+    let first:String
+    let second:String
+    @Binding var value:Bool
+    var body:some View {
+        HStack(spacing:8) {
+            Text(title).frame(width:54,alignment:.leading)
+            HStack(spacing:2) {
+                segment(first,false)
+                segment(second,true)
+            }.padding(3).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+        }.accessibilityElement(children:.contain).accessibilityLabel(title)
+    }
+    func segment(_ label:String,_ flag:Bool) -> some View {
+        Button { value = flag } label: {
+            Text(label).font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.9)
+                .frame(maxWidth:.infinity).frame(height:26)
+                .background(value == flag ? Color(nsColor:.controlBackgroundColor) : Color.clear,in:RoundedRectangle(cornerRadius:7))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(value == flag ? .isSelected : [])
+    }
+}
 struct Job: View {
     @State private var history:[PageEdits] = []
     @State private var editingPages = false
@@ -569,20 +645,11 @@ struct Job: View {
                         }
                         if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
-                        Picker("Layout",selection:$format.landscape) {
-                            Text("Portrait").tag(false)
-                            Text("Landscape").tag(true)
-                        }.pickerStyle(.segmented)
-                        Picker("Color",selection:$format.mono) {
-                            Text("Color").tag(false)
-                            Text("Black & white").tag(true)
-                        }.pickerStyle(.segmented)
+                        ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
+                        ChoiceRow(title:"Color",first:"Color",second:"Black & white",value:$format.mono)
+                        ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided)
                         Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
-                            .help("Lighten the printed page, including photos and text.")
-                        Picker("Sides",selection:$twoSided) {
-                            Text("One-sided").tag(false)
-                            Text("Two-sided").tag(true)
-                        }.pickerStyle(.segmented)
+                            .help("Lighten text and images.")
                         Divider()
                         Button {
                             withAnimation(.easeInOut(duration:0.16)) { expanded.toggle() }
@@ -610,16 +677,26 @@ struct Job: View {
                         Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
+                        .buttonStyle(.plain).help("Save PDF (⌘S)").accessibilityLabel("Save PDF")
+                        .keyboardShortcut("s",modifiers:.command)
+                        .disabled(scanning || rendered != layout || output == nil)
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
                     Button(busy ? "Sending…" : "Print",action:submit)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
                 }.controlSize(.large)
-            }.padding(22).frame(width:350).glassPanel().disabled(busy)
+            }.padding(22).frame(width:368).glassPanel().disabled(busy)
         }.padding(16).background(.thinMaterial)
          .task(id:layout) {
             let plan = layout
             let input = bytes
+            if source.pageCount <= 4 && plan.unchanged(source) {
+                output = bytes
+                result = source
+                rendered = plan
+                return
+            }
             if rendered != nil { try? await Task.sleep(nanoseconds:80_000_000) }
             guard !Task.isCancelled else { return }
             let task = Task.detached(priority:.userInitiated) { () -> Data? in
@@ -654,7 +731,7 @@ struct Job: View {
                 Text("\(Int(format.scale))%").monospacedDigit()
                 Button("Fit") { format.scale = 100 }
             }
-            if format.scale > 100 { Text("Enlarging can crop the edges.").font(.caption) }
+
             Picker("Quality",selection:$quality) {
                 Text("Printer default").tag(0)
                 Text("Draft").tag(3)
@@ -663,6 +740,25 @@ struct Job: View {
             }
             Toggle("Reverse page order",isOn:$format.reverse)
             Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
+        }
+    }
+    func exportPDF() {
+        guard let data = output, rendered == layout, !scanning else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "SimplePrint.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let gray = format.mono
+        busy = true
+        error = ""
+        DispatchQueue.global(qos:.userInitiated).async {
+            do {
+                let pdf = gray ? try grayscale(data) : data
+                try pdf.write(to:url,options:.atomic)
+            } catch {
+                DispatchQueue.main.async { self.error = error.localizedDescription }
+            }
+            DispatchQueue.main.async { busy = false }
         }
     }
     func submit() {
@@ -690,7 +786,32 @@ struct Job: View {
     }
 }
 
+func administer(_ args:[String]) throws {
+            let command = (["/usr/sbin/lpadmin"]+args).map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
+            let script = "on run argv\n do shell script (item 1 of argv) with administrator privileges\nend run"
+            try run("/usr/bin/osascript",["-e",script,command])
+}
+func definition() -> Data? {
+    guard let url = Bundle.main.url(forResource:"SimplePrint",withExtension:"ppd") else { return nil }
+    return try? Data(contentsOf:url)
+}
+func needsUpdate() -> Bool {
+    guard let data = definition() else { return false }
+    return UserDefaults.standard.data(forKey:"installedDefinition") != data
+}
+func updateQueue(allowPrompt:Bool) throws {
+    guard needsUpdate(), installed(), let path = Bundle.main.path(forResource:"SimplePrint",ofType:"ppd") else { return }
+    let args = ["-p","SimplePrint","-P",path]
+    do { try run("/usr/sbin/lpadmin",args) }
+    catch {
+        guard allowPrompt, installed() else { throw error }
+        try administer(args)
+    }
+    if installed() { UserDefaults.standard.set(definition(),forKey:"installedDefinition") }
+}
 struct SettingsPane:View {
+    @State var pending = needsUpdate()
+
     @AppStorage("printer") var name = ""
     @State var active = installed()
     @State var login = SMAppService.mainApp.status == .enabled
@@ -698,7 +819,14 @@ struct SettingsPane:View {
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             Label("SimplePrint",systemImage:"printer.fill").font(.title.weight(.semibold))
-            Text(active ? "Choose SimplePrint in the print dialog. Leave copies set to one there." : "Add SimplePrint to your Mac’s printer list. Your Mac may ask for an administrator password.")
+            Text(active ? "Choose SimplePrint in the print dialog and set copies to one." : "Add SimplePrint to your Mac’s printer list. You may need an administrator password.")
+                .fixedSize(horizontal:false,vertical:true)
+            if active && pending {
+                Button("Update printer definition") {
+                    do { try updateQueue(allowPrompt:true); pending = needsUpdate(); note = "" }
+                    catch { note = error.localizedDescription }
+                }
+            }
             Button(active ? "Remove SimplePrint Printer" : "Add SimplePrint Printer",action:configure)
                 .buttonStyle(.borderedProminent)
             Divider()
@@ -717,7 +845,7 @@ struct SettingsPane:View {
                 Spacer()
                 Button("Done") { NSApp.keyWindow?.close() }.keyboardShortcut(.defaultAction)
             }
-        }.padding(26).frame(width:450).background(.regularMaterial)
+        }.padding(26).frame(width:480).fixedSize(horizontal:false,vertical:true).background(.regularMaterial)
     }
     func configure() {
         do {
@@ -727,10 +855,10 @@ struct SettingsPane:View {
             }
             guard active == installed() else { active = installed(); return }
             let args = active ? ["-x","SimplePrint"] : ["-p","SimplePrint","-E","-D","SimplePrint","-v",uri,"-P",path,"-o","printer-is-shared=false"]
-            let command = (["/usr/sbin/lpadmin"]+args).map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
-            let script = "on run argv\n do shell script (item 1 of argv) with administrator privileges\nend run"
-            try run("/usr/bin/osascript",["-e",script,command])
+            try administer(args)
+            UserDefaults.standard.set(active ? nil : definition(),forKey:"installedDefinition")
             active = installed()
+            pending = needsUpdate()
             note = ""
         } catch { note = error.localizedDescription }
     }
@@ -777,6 +905,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var windows = [NSWindow]()
     var prefs:NSWindow?
     var standby:NSWindow?
+    var resizeObserver:NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification:Notification) {
         do {
             let params = NWParameters.tcp
@@ -799,7 +928,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             let launch = NSAppleEventManager.shared().currentAppleEvent
             let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
-            if !installed() || !login { settings() }
+            let exists = installed()
+            if exists && needsUpdate() {
+                do { try updateQueue(allowPrompt:!login) }
+                catch { NSLog("SimplePrint printer update pending") }
+            }
+            if !exists || !login { settings() }
         } catch { alert(error.localizedDescription) }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
@@ -812,6 +946,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         prefs = w
         w.contentView = NSHostingView(rootView:SettingsPane())
         w.setContentSize(w.contentView!.fittingSize)
+        if let observer = resizeObserver { NotificationCenter.default.removeObserver(observer) }
+        w.contentView?.postsFrameChangedNotifications = true
+        resizeObserver = NotificationCenter.default.addObserver(forName:NSView.frameDidChangeNotification,object:w.contentView,queue:.main) { [weak w] _ in
+            guard let w, let view = w.contentView, abs(view.fittingSize.height-view.frame.height)>1 else { return }
+            w.setContentSize(view.fittingSize)
+        }
         present(w)
     }
     func prepareJob() -> NSWindow {
@@ -931,6 +1071,10 @@ if CommandLine.arguments.contains("--test") {
     let light = PDFDocument(data:plan.render(testDoc)!)!
     precondition(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
     precondition(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")
+    let gray = try! grayscale(sample as Data)
+    let exported = PDFDocument(data:gray)!
+    precondition(exported.pageCount == 2 && !looksBlank(exported.page(at:1)!))
+    precondition(definition() != nil)
     exit(0)
 }
 let app = App()

@@ -11,7 +11,7 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 3. Select **Add SimplePrint Printer** and approve the administrator prompt.
 4. Pick your usual physical printer and enable **Open at login**. Close Settings to leave the receiver running.
 
-**Updating** · Reopen SimplePrint, quit from Settings, replace the app and launch it again. For the new printer icon, remove and re-add the SimplePrint queue in the app after pending jobs finish. macOS may cache the icon or use its own.
+**Updating** · Reopen SimplePrint, quit from Settings, replace the app and launch it again. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
 ## Print a document
 
@@ -25,6 +25,12 @@ Press **⌘P**, select **SimplePrint**, leave all pages and one copy selected, t
 | Layout and color | Portrait or landscape, color or black and white. |
 | Sides | Two-sided defaults to long-edge binding in portrait and short-edge in landscape. Override it under Advanced. |
 | Preview | Scroll for a temporary page indicator. The sheet estimate includes copies, page layout and duplex. |
+
+### Export and printer details
+
+Click the export icon or press **⌘S** to save the preview as a PDF without selecting a printer. The file contains one set of formatted pages. Copies and duplex apply to printing. Black and white exports use grayscale images at 216 dpi, so text in those exports is not selectable.
+
+Click **ⓘ** beside Destination to see the queue, connection, model, status and reported supplies. Refresh from the printer chooser.
 
 ### Edit pages
 

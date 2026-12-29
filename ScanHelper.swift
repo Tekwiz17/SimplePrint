@@ -118,41 +118,54 @@ enum ScanHelper {
     }
 
     static func test(host:URL,version:String,root:URL) throws {
-        let target = root.appendingPathComponent("Applications/SimpleScan.app")
+        func check(_ ok:Bool,line:Int = #line) {
+            if !ok { NSLog("SimpleScan update check failed at line %d",line); exit(1) }
+        }
+        let sandbox = destination.deletingLastPathComponent().appendingPathComponent("SimplePrint-Test-"+UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:sandbox) }
+        let target = sandbox.appendingPathComponent("SimpleScan.app")
         func install(_ open:Bool,_ active:Bool = false) throws -> Bool {
             try sync(host:host,version:version,target:target,firstOpen:open,active:active)
         }
         let skipped = try install(false)
-        precondition(!skipped && !FileManager.default.fileExists(atPath:target.path))
+        check(!skipped && !FileManager.default.fileExists(atPath:target.path))
         let created = try install(true)
         let reused = try install(true,true)
-        precondition(created && !reused)
+        check(created && !reused)
         let moved = root.appendingPathComponent("Moved SimplePrint.app")
         try FileManager.default.moveItem(at:host,to:moved)
         let afterMove = try sync(host:moved,version:version,target:target,firstOpen:true,active:false)
-        precondition(!afterMove)
+        check(!afterMove)
         try FileManager.default.moveItem(at:moved,to:host)
         let plist = target.appendingPathComponent("Contents/Info.plist")
         let old = NSMutableDictionary(contentsOf:plist)!
         old["CFBundleShortVersionString"] = "999.10.0"
-        precondition(old.write(to:plist,atomically:true))
+        check(old.write(to:plist,atomically:true))
         let downgrade = try install(false)
-        precondition(!downgrade)
+        check(!downgrade)
         old["CFBundleShortVersionString"] = "0.4.1"
-        precondition(old.write(to:plist,atomically:true))
-        precondition((try? install(false,true)) == nil)
+        check(old.write(to:plist,atomically:true))
+        check((try? install(false,true)) == nil)
         let updated = try install(false)
-        precondition(updated)
+        check(updated)
         try verify(target,version:version)
         try register(target)
-        let registered = NSWorkspace.shared.urlsForApplications(withBundleIdentifier:identifier)
-        precondition(registered.contains { $0.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path })
+        var found = false
+        for _ in 0..<40 {
+            let urls = NSWorkspace.shared.urlsForApplications(withBundleIdentifier:identifier)
+            if urls.contains(where:{ $0.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path }) {
+                found = true
+                break
+            }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        }
+        check(found)
         print("Moved host, downgrade protection and Launch Services lookup passed")
         try run(target.appendingPathComponent("Contents/MacOS/SimpleScan").path,["--test"])
         old.removeObject(forKey:"SimplePrintManaged")
-        precondition(old.write(to:plist,atomically:true))
-        precondition((try? install(true)) == nil)
-        precondition(NSDictionary(contentsOf:plist)?["SimplePrintManaged"] == nil)
+        check(old.write(to:plist,atomically:true))
+        check((try? install(true)) == nil)
+        check(NSDictionary(contentsOf:plist)?["SimplePrintManaged"] == nil)
         print("SimpleScan first launch, reuse, running guard, update, PDF and collision tests passed")
     }
 }

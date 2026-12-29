@@ -125,6 +125,7 @@ struct LibraryPane:View {
                     Button("Change") { store.selected = nil; store.status = ""; store.available = "" }.disabled(store.busy)
                 }
                 Button("Check for Driver") { store.check(choice) }.disabled(store.busy)
+                VendorInstaller(record:choice,store:store).id(choice.id)
                 if store.busy { ProgressView().controlSize(.small) }
                 if !store.status.isEmpty { Text(store.status).foregroundStyle(.secondary).textSelection(.enabled) }
                 ForEach(choice.offers(store.available),id:\.self) { label in

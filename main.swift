@@ -265,6 +265,17 @@ if CommandLine.arguments.contains("--test") {
         precondition(!blocked.available && blocked.guidance != nil)
     }
     precondition(QueueItem(id:1,title:"Test",state:4,created:0).status == "Held")
+    for (brand,names) in Manufacturer.publishers {
+        let host = Manufacturer.domains[brand]!.first!
+        precondition(Manufacturer.allowed(URL(string:"https://download."+host+"/file.pkg")!,brand:brand))
+        precondition(!Manufacturer.allowed(URL(string:"https://"+host+".invalid/file.pkg")!,brand:brand))
+        precondition(!Manufacturer.allowed(URL(string:"http://"+host+"/x")!,brand:brand))
+        let signer = "  1. Developer ID Installer: "+names[0]+" (ABC1234567)"
+        precondition(Manufacturer.signer(signer,brand:brand) != nil)
+        precondition(Manufacturer.signer(signer,brand:brand == "HP" ? "Canon" : "HP") == nil)
+    }
+    precondition(Manufacturer.driverPayload("Library/Printers/PPDs/Contents/Resources/example.ppd.gz"))
+    precondition(!Manufacturer.driverPayload("Applications/Utilities/Firmware.app"))
     exit(0)
 }
 let app = App()

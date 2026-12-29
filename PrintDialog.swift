@@ -360,6 +360,7 @@ struct Job: View {
     var layout:Format { var value = format; value.mono = false; return value }
     @State var twoSided = UserDefaults.standard.bool(forKey:"duplex")
     @State var flip = FlipEdge.automatic
+    @State var selections:[String:String] = [:]
     @State var quality = 0
     @State var collate = true
     var duplex:String { flip.sides(twoSided:twoSided,landscape:format.landscape) }
@@ -446,7 +447,8 @@ struct Job: View {
                 }.controlSize(.large)
             }.padding(22).frame(width:368).glassPanel().disabled(busy)
         }.padding(16).background(.thinMaterial)
-         .task(id:layout) {
+         .onChange(of:name) { _,_ in selections = [:]; quality = 0; error = "" }
+        .task(id:layout) {
             let plan = layout
             let input = bytes
             if source.pageCount <= 4 && plan.unchanged(source) {
@@ -496,6 +498,14 @@ struct Job: View {
                 Text("Normal").tag(4)
                 Text("High").tag(5)
             }
+            .onChange(of:quality) { _,value in
+                if value != 0 {
+                    selections = selections.filter { !["Resolution","Driver quality"].contains(DeviceOption.labels[$0.key.lowercased()] ?? "") }
+                }
+            }
+            if !name.isEmpty {
+                DeviceControls(queue:name,selections:$selections,quality:$quality).id(name)
+            }
             Toggle("Reverse page order",isOn:$format.reverse)
             Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
         }
@@ -527,15 +537,17 @@ struct Job: View {
                     "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
         if quality != 0 { args += ["-o","print-quality="+String(quality)] }
         if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
+        let selectedOptions = selections
         let arguments = args
         busy = true
         DispatchQueue.global().async {
             do {
                 guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
+                let additional = selectedOptions.isEmpty ? [] : try DeviceOption.arguments(selectedOptions,from:DeviceOption.read(queue))
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
-                try run("/usr/bin/lp",arguments+[file.path])
+                try run("/usr/bin/lp",arguments+additional+[file.path])
                 DispatchQueue.main.async {
                     let prefs = UserDefaults.standard
                     if prefs.bool(forKey:"remember") {

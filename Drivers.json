@@ -21,11 +21,43 @@
   },
   {
     "brand": "Brother",
+    "model": "HL-L2405W"
+  },
+  {
+    "brand": "Brother",
     "model": "HL-L2460DW"
   },
   {
     "brand": "Brother",
+    "model": "HL-L2480DW"
+  },
+  {
+    "brand": "Brother",
+    "model": "HL-L3270CDW"
+  },
+  {
+    "brand": "Brother",
+    "model": "HL-L3280CDW"
+  },
+  {
+    "brand": "Brother",
+    "model": "HL-L3290CDW"
+  },
+  {
+    "brand": "Brother",
     "model": "MFC-J1010DW"
+  },
+  {
+    "brand": "Brother",
+    "model": "MFC-J1205W"
+  },
+  {
+    "brand": "Brother",
+    "model": "MFC-J4335DW"
+  },
+  {
+    "brand": "Brother",
+    "model": "MFC-J995DW"
   },
   {
     "brand": "Brother",
@@ -40,6 +72,18 @@
     "model": "MFC-L2820DW"
   },
   {
+    "brand": "Brother",
+    "model": "MFC-L3780CDW"
+  },
+  {
+    "brand": "Brother",
+    "model": "MFC-L8900CDW"
+  },
+  {
+    "brand": "Canon",
+    "model": "G3260"
+  },
+  {
     "brand": "Canon",
     "model": "G3270"
   },
@@ -49,7 +93,19 @@
   },
   {
     "brand": "Canon",
+    "model": "G620"
+  },
+  {
+    "brand": "Canon",
     "model": "G7020"
+  },
+  {
+    "brand": "Canon",
+    "model": "MF654Cdw"
+  },
+  {
+    "brand": "Canon",
+    "model": "TR4520"
   },
   {
     "brand": "Canon",
@@ -61,7 +117,15 @@
   },
   {
     "brand": "Canon",
+    "model": "TR8520"
+  },
+  {
+    "brand": "Canon",
     "model": "TR8620a"
+  },
+  {
+    "brand": "Canon",
+    "model": "TS3420"
   },
   {
     "brand": "Canon",
@@ -77,7 +141,35 @@
   },
   {
     "brand": "Canon",
+    "model": "TS6220"
+  },
+  {
+    "brand": "Canon",
     "model": "TS6420a"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-15000"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-16600"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-16650"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-2400"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-2720"
+  },
+  {
+    "brand": "Epson",
+    "model": "ET-2760"
   },
   {
     "brand": "Epson",
@@ -145,6 +237,18 @@
   },
   {
     "brand": "Epson",
+    "model": "WF-7820"
+  },
+  {
+    "brand": "Epson",
+    "model": "WF-7840"
+  },
+  {
+    "brand": "Epson",
+    "model": "XP-15000"
+  },
+  {
+    "brand": "Epson",
     "model": "XP-4100"
   },
   {
@@ -152,12 +256,24 @@
     "model": "XP-4200"
   },
   {
+    "brand": "Epson",
+    "model": "XP-7100"
+  },
+  {
     "brand": "HP",
     "model": "DeskJet 2755e"
   },
   {
     "brand": "HP",
+    "model": "DeskJet 3755"
+  },
+  {
+    "brand": "HP",
     "model": "DeskJet 4155e"
+  },
+  {
+    "brand": "HP",
+    "model": "ENVY 5055"
   },
   {
     "brand": "HP",
@@ -169,11 +285,35 @@
   },
   {
     "brand": "HP",
+    "model": "ENVY 6458e"
+  },
+  {
+    "brand": "HP",
+    "model": "LaserJet Pro M15w"
+  },
+  {
+    "brand": "HP",
     "model": "LaserJet Pro M404dn"
   },
   {
     "brand": "HP",
+    "model": "LaserJet Pro MFP M227fdw"
+  },
+  {
+    "brand": "HP",
+    "model": "LaserJet Pro MFP M428fdw"
+  },
+  {
+    "brand": "HP",
     "model": "OfficeJet Pro 8025e"
+  },
+  {
+    "brand": "HP",
+    "model": "OfficeJet Pro 8600"
+  },
+  {
+    "brand": "HP",
+    "model": "OfficeJet Pro 8710"
   },
   {
     "brand": "HP",
@@ -182,5 +322,13 @@
   {
     "brand": "HP",
     "model": "OfficeJet Pro 9025e"
+  },
+  {
+    "brand": "HP",
+    "model": "OfficeJet Pro 9125e"
+  },
+  {
+    "brand": "HP",
+    "model": "OfficeJet Pro 9135e"
   }
 ]

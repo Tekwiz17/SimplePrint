@@ -13,7 +13,8 @@ struct DriverRecord: Codable, Identifiable {
         text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
     static func match(_ text:String) -> DriverRecord? {
-        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let normalized = text.lowercased().replacingOccurrences(of:"hewlett-packard",with:"hp").replacingOccurrences(of:"hewlett packard",with:"hp")
+        let words = normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init)
         let matches = catalog.filter { record in
             guard words.contains(record.brand.lowercased()) else { return false }
             let token = key(record.model)
@@ -102,13 +103,19 @@ final class DriverStore:ObservableObject {
 struct LibraryPane:View {
     let printers:[Printer]
     @ObservedObject var store:DriverStore
+    @State private var brand = "All"
     @State private var query = ""
     var choice:DriverRecord? { store.selected }
     let addPrinter:()->Void
     @State private var pending:String?
     var body:some View {
         Section {
-            if choice == nil { TextField("Search manufacturer or model",text:$query) }
+            if choice == nil {
+                TextField("Search manufacturer or model",text:$query)
+                Picker("Brand",selection:$brand) {
+                    ForEach(["All","Brother","Canon","Epson","HP"],id:\.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
             if let choice {
                 HStack {
                     Text(choice.id).font(.headline)
@@ -130,7 +137,7 @@ struct LibraryPane:View {
                 }
             } else {
                 let connected = Set(printers.compactMap { DriverRecord.match($0.options["printer-make-and-model"] ?? $0.name)?.id })
-                let results = DriverRecord.catalog.sorted { connected.contains($0.id) && !connected.contains($1.id) }.filter { query.isEmpty || DriverRecord.key($0.id).contains(DriverRecord.key(query)) }
+                let results = DriverRecord.catalog.sorted { connected.contains($0.id) && !connected.contains($1.id) }.filter { (brand == "All" || $0.brand == brand) && (query.isEmpty || DriverRecord.key($0.id).contains(DriverRecord.key(query))) }
                 if results.isEmpty { Text("No matches in the local catalog.") }
                 ForEach(results) { record in
                     Button {

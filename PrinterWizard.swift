@@ -94,7 +94,8 @@ struct Wizard: View {
     @State private var waiting = true
     @State private var local = [String:[String]]()
     @State private var chosen = ""
-    var options:[String] { guard let usb, let match = DriverRecord.match(usb.name) else { return [] }; return local[match.id] ?? [] }
+    @State private var discovered:Candidate?
+    var options:[String] { guard let device = usb ?? discovered, let match = DriverRecord.match(device.name) else { return [] }; return local[match.id] ?? [] }
     @State private var usb:Candidate?
     @State private var usbError = false
     @State private var confirm = false
@@ -117,10 +118,10 @@ struct Wizard: View {
                             Text("Installed").foregroundStyle(.secondary)
                         } else if item.usb {
                             if let record = DriverRecord.match(item.name), let matches = local[record.id], !matches.isEmpty {
-                                Button("Select") { chosen = matches.count == 1 ? matches[0] : ""; usb = item; label = item.name; issue = "" }
+                                Button("Select") { chosen = matches.count == 1 ? matches[0] : ""; discovered = nil; usb = item; label = item.name; issue = "" }
                             } else { Button("Find Driver") { findDriver(DriverRecord.match(item.name)) } }
                         } else {
-                            Button("Select") { usb = nil; address = item.address; label = item.name; issue = "" }
+                            Button("Select") { usb = nil; chosen = ""; discovered = item; address = item.address; label = item.name; issue = "" }
                         }
                     }
                 }
@@ -144,16 +145,28 @@ struct Wizard: View {
                     Button("Use network instead") { self.usb = nil; label = "" }
                 } else { TextField("Address",text:$address,prompt:Text("192.168.1.20 or ipp://…")) }
                 TextField("Printer name",text:$label,prompt:Text("Office Printer"))
+                if usb == nil, let found = discovered, found.address == address, !options.isEmpty {
+                    Picker("Driver",selection:$chosen) {
+                        Text("IPP Everywhere").tag("")
+                        ForEach(options,id:\.self) { row in
+                            Text(String(row.split(separator:" ",maxSplits:1).last ?? "")).tag(row)
+                        }
+                    }
+                    if !chosen.isEmpty { Text(String(chosen.split(separator:" ").first ?? "")).font(.caption) }
+                }
                 if let endpoint { Text(endpoint).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                 else if !address.isEmpty { Text("Enter a hostname, IP address or IPP URL.").foregroundStyle(.orange) }
                 if !issue.isEmpty { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
                 Button(busy ? "Adding…" : "Add to This Mac…") { confirm = true }
                     .buttonStyle(.borderedProminent).disabled((usb != nil && !options.contains(chosen)) || endpoint == nil || title.isEmpty || title.count > 100)
             } header: { Text(usb == nil ? "Network printer" : "USB printer") } footer: {
-                Text(usb == nil ? "Uses IPP Everywhere." : "Uses the matching driver installed on this Mac.")
+                Text(usb == nil && chosen.isEmpty ? "Uses IPP Everywhere." : "Uses the selected driver installed on this Mac.")
             }
             Button("Open Printers & Scanners",action:system)
         }.disabled(busy)
+        .onChange(of:address) { _,new in
+            if usb == nil && discovered?.address != new { chosen = ""; discovered = nil }
+        }
         .task(id:refreshID) {
             search.start()
             waiting = true
@@ -176,6 +189,7 @@ struct Wizard: View {
         guard let url = endpoint else { return }
         let selected = usb
         let requested = chosen
+        let network = discovered
         let display = title
         issue = ""
         busy = true
@@ -192,6 +206,12 @@ struct Wizard: View {
                     let connected = try run("/usr/sbin/lpinfo",["--timeout","4","--include-schemes","usb","-v"])
                     guard Candidate.wired(connected).contains(where:{$0.address == url}) else { throw Failure("Printer disconnected. Reconnect and refresh.") }
                     driver = String(model)
+                }
+                if selected == nil && !requested.isEmpty {
+                    guard let network, network.address == url, let record = DriverRecord.match(network.name),
+                          record.installed(try run("/usr/sbin/lpinfo",["-m"])).contains(requested),
+                          let token = requested.split(separator:" ").first else { throw Failure("Refresh and select the network printer again.") }
+                    driver = String(token)
                 }
                 let id = (selected == nil ? "IPP_" : "USB_") + String(UUID().uuidString.prefix(12))
                 try administer(["-p",id,"-E","-v",url,"-D",display,"-m",driver,"-o","printer-is-shared=false"])

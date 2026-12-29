@@ -232,7 +232,13 @@ if CommandLine.arguments.contains("--test") {
         precondition(Candidate.endpoint(invalid) == nil)
     }
     precondition(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
-    precondition(DriverRecord.catalog.count == 46)
+    precondition(DriverRecord.catalog.count == 83)
+    precondition(DriverRecord.match("Hewlett-Packard OfficeJet Pro 9015e")?.brand == "HP")
+    let controls = DeviceOption.parse("MediaType/Media: *Plain Glossy\nBRResolution/Resolution: 300dpi *600dpi\nCNFeed/Feed: *Auto Rear\nHPEconoMode/Economy: *False True\nUntrusted/Other: A B")
+    precondition(controls.count == 4)
+    precondition(controls.first(where:{$0.id == "MediaType"})?.standard == "Plain")
+    precondition((try? DeviceOption.arguments(["MediaType":"Glossy"],from:controls)) == ["-o","MediaType=Glossy"])
+    precondition((try? DeviceOption.arguments(["CNFeed":"Missing"],from:controls)) == nil)
     let epson = DriverRecord.match("EPSON ET-2850 Series")!
     precondition(DriverRecord.match("EPSON ET-2850U")?.model == "ET-2850U")
     precondition(DriverRecord.match("EPSON ET-2850X") == nil)

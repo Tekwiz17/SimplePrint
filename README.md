@@ -25,9 +25,15 @@ Open **My Printers → Manage Queue & Test Page**. The list refreshes every thre
 
 **Print test page** asks before sending one sheet with color patches, grayscale, fine lines and text. It uses your default Letter or A4 setting. This is a general print check, not a manufacturer nozzle test. Status depends on the queue and printer driver.
 
+## Printer-specific options
+
+Open Advanced after choosing a destination. SimplePrint reads the installed queue’s supported paper types, paper sources, output trays, resolution, toner saving and driver quality. Only recognized controls with multiple choices appear. A default leaves the choice to the driver. Settings apply to this job only and clear when you switch printers. The driver determines which combinations work.
+
+When a discovered network printer matches an installed model driver, Add Printer offers it alongside IPP Everywhere. Manual IP setup keeps IPP Everywhere.
+
 ## Driver library
 
-The catalog recognizes 46 models. This is a recognition list, not a guarantee of driver availability. Drivers checks installed matches locally. From Add Printer, use Find Driver to open the matching record and Check for Driver to look for Apple packages. Only model metadata ships with SimplePrint. Checking lists Apple Software Update offers and local CUPS drivers. Install requests approval for one matching printer package only. A manufacturer package can cover several models. Availability depends on macOS and the printer. Vendor-only downloads are not included. For USB, return to Add Printer after installation.
+The catalog recognizes 83 models. This is a recognition list, not a guarantee of driver availability. Drivers checks installed matches locally. From Add Printer, use Find Driver to open the matching record and Check for Driver to look for Apple packages. Only model metadata ships with SimplePrint. Checking lists Apple Software Update offers and local CUPS drivers. Install requests approval for one matching printer package only. A manufacturer package can cover several models. Availability depends on macOS and the printer. Vendor-only downloads are not included. For USB, return to Add Printer after installation.
 
 ## Print a document
 

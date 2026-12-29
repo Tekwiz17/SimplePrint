@@ -38,7 +38,7 @@ jobs:
         run: |
           tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "New: reusable presets, Quick Print, per-printer defaults and JSON import/export. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "New: sheet margins, page rotation, clipping checks and preview improvements. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
       - name: Report build result
         if: always()
         env:

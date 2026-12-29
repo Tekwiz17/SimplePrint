@@ -61,8 +61,10 @@ struct Preview: NSViewRepresentable {
     }
     func updateNSView(_ view:PDFView,context:Context) {
         if view.document !== doc {
+            let index = view.currentPage.flatMap { view.document?.index(for:$0) } ?? 0
             view.document = doc
             view.autoScales = true
+            if index > 0, index < doc.pageCount, let page = doc.page(at:index) { view.go(to:page) }
         }
     }
 }
@@ -197,6 +199,7 @@ struct PageTile:View {
     let index:Int
     let selected:Bool
     let blank:Bool
+    let angle:Int
     let toggle:()->Void
     @State var image:NSImage?
     var body:some View {
@@ -204,7 +207,7 @@ struct PageTile:View {
             VStack(spacing:5) {
                 ZStack(alignment:.topTrailing) {
                     Color.white
-                    if let image { Image(nsImage:image).resizable().scaledToFit() }
+                    if let image { Image(nsImage:image).resizable().scaledToFit().frame(width:angle % 180 == 0 ? 60 : 76,height:angle % 180 == 0 ? 76 : 60).rotationEffect(.degrees(Double(angle))).frame(width:60,height:76) }
                     Image(systemName:selected ? "checkmark.circle.fill" : "circle")
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(selected ? Color.white : Color.gray,Color.accentColor)
@@ -249,7 +252,47 @@ struct ChoiceRow:View {
         }.buttonStyle(.plain).accessibilityAddTraits(value == flag ? .isSelected : [])
     }
 }
+struct MarginEditor:View {
+    @Binding var margins:SheetInsets
+    @State private var open = false
+    var body:some View {
+        DisclosureGroup(isExpanded:$open) {
+            VStack(spacing:10) {
+                HStack {
+                    ForEach([0.0,0.25,0.5,1.0],id:\.self) { amount in
+                        Button(amount == 0 ? "None" : amount.formatted()+"″") {
+                            margins = SheetInsets(top:amount,bottom:amount,left:amount,right:amount)
+                        }
+                    }
+                }.controlSize(.small)
+                edge("Top",$margins.top)
+                edge("Bottom",$margins.bottom)
+                edge("Left",$margins.left)
+                edge("Right",$margins.right)
+            }.padding(.top,8)
+        } label: {
+            HStack {
+                Text("Sheet margins")
+                Spacer()
+                Text(margins == SheetInsets() ? "None" : "Custom").foregroundStyle(.secondary)
+            }
+        }
+    }
+    func edge(_ title:String,_ value:Binding<Double>) -> some View {
+        HStack {
+            Text(title).frame(width:50,alignment:.leading)
+            Slider(value:value,in:0...2,step:0.05).accessibilityLabel(title+" margin in inches")
+            Text(String(format:"%.2f″",value.wrappedValue)).monospacedDigit().frame(width:48)
+        }
+    }
+}
+
 struct Job: View {
+    @State private var cropped:[Int] = []
+    private func turn(_ id:Int,by angle:Int) {
+        remember()
+        format.edits.rotate(id,by:angle)
+    }
     @State private var history:[PageEdits] = []
     @State private var editingPages = false
     @State private var scan = false
@@ -275,9 +318,15 @@ struct Job: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing:10) {
                     ForEach(order,id:\.self) { id in
-                        PageTile(doc:source,index:id,selected:included.contains(id),blank:format.skipped.contains(id)) {
+                        VStack(spacing:3) {
+                            PageTile(doc:source,index:id,selected:included.contains(id),blank:format.skipped.contains(id),angle:format.edits.turns[id] ?? 0) {
                             remember()
                             format.edits.overrides[id] = !included.contains(id)
+                        }
+                            HStack(spacing:10) {
+                                Button { turn(id,by:-90) } label: { Image(systemName:"rotate.left").frame(width:22,height:21) }.help("Rotate page \(id+1) left")
+                                Button { turn(id,by:90) } label: { Image(systemName:"rotate.right").frame(width:22,height:21) }.help("Rotate page \(id+1) right")
+                            }.buttonStyle(.borderless)
                         }
                         .draggable(token + "/" + String(id))
                         .dropDestination(for:String.self) { values, _ in
@@ -290,7 +339,7 @@ struct Job: View {
                         }
                     }
                 }.padding(.horizontal,3)
-            }.frame(height:116)
+            }.frame(height:144)
         }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
     }
     private var canvas:some View {
@@ -305,15 +354,26 @@ struct Job: View {
                 Toggle("Skip blank pages",isOn:$scan).toggleStyle(.switch).controlSize(.small)
             }
             Group {
-                if rendered != layout {
-                    ProgressView("Preparing preview…")
-                } else if let result {
+                if let result {
                     Preview(doc:result).saturation(format.mono ? 0 : 1)
+                        .opacity(rendered == layout ? 1 : 0.55)
+                        .overlay { if rendered != layout { ProgressView().controlSize(.small) } }
+                } else if rendered != layout {
+                    ProgressView("Preparing preview…")
                 } else {
                     Text(format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
                         .foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if !cropped.isEmpty && rendered == layout {
+                HStack {
+                    Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text("Content may be clipped on " + (cropped.count == 1 ? "page " : "pages ") + cropped.prefix(4).map(String.init).joined(separator:", ") + (cropped.count > 4 ? "…" : ""))
+                        .font(.callout)
+                    Spacer()
+                    Button("Fit") { format.scale = 100 }
+                }.padding(10).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12))
+            }
             if editingPages { strip.disabled(scanning) }
         }.disabled(busy)
         .task(id:scan) {
@@ -507,6 +567,7 @@ struct Job: View {
             let plan = layout
             let input = bytes
             if source.pageCount <= 4 && plan.unchanged(source) {
+                cropped = []
                 output = bytes
                 result = source
                 rendered = plan
@@ -514,13 +575,16 @@ struct Job: View {
             }
             if rendered != nil { try? await Task.sleep(nanoseconds:80_000_000) }
             guard !Task.isCancelled else { return }
-            let task = Task.detached(priority:.userInitiated) { () -> Data? in
-                guard let doc = PDFDocument(data:input) else { return nil }
-                if plan.unchanged(doc) { return input }
-                return plan.render(doc)
+            let task = Task.detached(priority:.userInitiated) { () -> (Data?,[Int]) in
+                guard let doc = PDFDocument(data:input) else { return (nil,[]) }
+                if plan.unchanged(doc) { return (input,[]) }
+                var pages = [Int]()
+                let pdf = plan.render(doc) { pages.append($0) }
+                return (pdf,pages)
             }
-            let data = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
+            let (data,marks) = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
             guard !Task.isCancelled else { return }
+            cropped = marks
             output = data
             result = data.flatMap { PDFDocument(data:$0) }
             rendered = plan
@@ -537,6 +601,7 @@ struct Job: View {
                 Text("US Letter").tag("Letter")
                 Text("A4").tag("A4")
             }
+            MarginEditor(margins:$format.margins)
             Picker("Pages per sheet",selection:$format.perSheet) {
                 ForEach([1,2,4,6,9,16],id:\.self) { n in Text("\(n)").tag(n) }
             }
@@ -607,7 +672,9 @@ struct Job: View {
                 guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
                 let data:Data
                 if quick != nil {
-                    guard let pdf = PDFDocument(data:input),let renderedPDF = format.render(pdf) else { throw Failure("Couldn’t prepare the preset.") }
+                    var risk = false
+                    guard let pdf = PDFDocument(data:input),let renderedPDF = format.render(pdf,clipped:{ _ in risk = true }) else { throw Failure("Couldn’t prepare the preset.") }
+                    guard !risk else { throw Failure("Quick Print stopped because content may be clipped. Select the preset to review it.") }
                     data = renderedPDF
                 } else { data = existing }
                 let additional = selectedOptions.isEmpty ? [] : try DeviceOption.arguments(selectedOptions,from:DeviceOption.read(queue))

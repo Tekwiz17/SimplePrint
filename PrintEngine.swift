@@ -39,7 +39,21 @@ func looksBlank(_ page:PDFPage) -> Bool {
     return !UnsafeRawBufferPointer(start:buffer,count:512*512).contains { $0 < 253 }
 }
 
+struct SheetInsets:Codable,Equatable {
+    var top = 0.0, bottom = 0.0, left = 0.0, right = 0.0
+    var valid:Bool { [top,bottom,left,right].allSatisfy { (0...2).contains($0) } }
+    func inside(_ sheet:CGRect) -> CGRect {
+        CGRect(x:sheet.minX+left*72,y:sheet.minY+bottom*72,
+               width:sheet.width-(left+right)*72,height:sheet.height-(top+bottom)*72)
+    }
+}
+
 struct PageEdits:Equatable {
+    var turns:[Int:Int] = [:]
+    mutating func rotate(_ id:Int,by delta:Int) {
+        let angle = ((turns[id] ?? 0)+delta+360)%360
+        turns[id] = angle == 0 ? nil : angle
+    }
     var order:[Int] = []
     var overrides:[Int:Bool] = [:]
     mutating func move(_ id:Int, to target:Int, count:Int) {
@@ -51,6 +65,7 @@ struct PageEdits:Equatable {
 }
 
 struct Format: Equatable {
+    var margins = SheetInsets()
     var edits = PageEdits()
     var skipped = Set<Int>()
     var economy = false
@@ -87,7 +102,26 @@ struct Format: Equatable {
         if reverse { ids.reverse() }
         return ids
     }
-    func render(_ doc:PDFDocument) -> Data? {
+    // Sample only the source area excluded by the layout, before ink saving.
+    static func losesMarks(_ page:CGPDFPage,transform:CGAffineTransform,cell:CGRect) -> Bool {
+        let crop = page.getBoxRect(.cropBox)
+        let visible = cell.applying(transform.inverted()).intersection(crop)
+        if visible.insetBy(dx:-0.01,dy:-0.01).contains(crop) { return false }
+        guard crop.width > 0, crop.height > 0,
+              let context = CGContext(data:nil,width:512,height:512,bitsPerComponent:8,bytesPerRow:512,
+                    space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0),let pixels = context.data else { return true }
+        context.setFillColor(gray:1,alpha:1)
+        context.fill(CGRect(x:0,y:0,width:512,height:512))
+        context.scaleBy(x:512/crop.width,y:512/crop.height)
+        context.translateBy(x:-crop.minX,y:-crop.minY)
+        context.addRect(crop)
+        if !visible.isNull { context.addRect(visible) }
+        context.clip(using:.evenOdd)
+        context.drawPDFPage(page)
+        context.flush()
+        return UnsafeRawBufferPointer(start:pixels,count:512*512).contains { $0 < 251 }
+    }
+    func render(_ doc:PDFDocument, clipped:((Int)->Void)? = nil) -> Data? {
         let ids = selection(doc)
         guard !ids.isEmpty else { return nil }
         let size = paper == "Letter" ? CGSize(width:612,height:792) : CGSize(width:595,height:842)
@@ -99,17 +133,21 @@ struct Format: Equatable {
         let long = perSheet / short
         let columns = landscape ? long : short
         let rows = landscape ? short : long
-        let width = rect.width / CGFloat(columns)
-        let height = rect.height / CGFloat(rows)
+        guard margins.valid else { return nil }
+        let content = margins.inside(rect)
+        let width = content.width / CGFloat(columns)
+        let height = content.height / CGFloat(rows)
         for (index,id) in ids.enumerated() {
             guard !Task.isCancelled, let page = doc.page(at:id)?.pageRef else { return nil }
             let slot = index % perSheet
             if slot == 0 { ctx.beginPDFPage(nil) }
-            let cell = CGRect(x:CGFloat(slot % columns)*width,y:CGFloat(rows-1-slot/columns)*height,width:width,height:height)
+            let cell = CGRect(x:content.minX+CGFloat(slot % columns)*width,y:content.minY+CGFloat(rows-1-slot/columns)*height,width:width,height:height)
             let area = cell.insetBy(dx:width*(100-scale)/200,dy:height*(100-scale)/200)
             ctx.saveGState()
             ctx.clip(to:cell)
-            ctx.concatenate(page.getDrawingTransform(.cropBox,rect:area,rotate:0,preserveAspectRatio:true))
+            let transform = page.getDrawingTransform(.cropBox,rect:area,rotate:Int32(edits.turns[id] ?? 0),preserveAspectRatio:true)
+            if scale > 100, let clipped, Self.losesMarks(page,transform:transform,cell:cell) { clipped(id+1) }
+            ctx.concatenate(transform)
             ctx.clip(to:page.getBoxRect(.cropBox))
             ctx.drawPDFPage(page)
             ctx.restoreGState()

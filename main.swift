@@ -322,6 +322,27 @@ if CommandLine.arguments.contains("--test") {
     manual.edits.overrides[0] = false
     precondition(school.applying(to:manual).selection(doc) == [1])
     precondition(school.applying(to:Format()).selection(doc) == [0,1])
+    var geometry = Format()
+    geometry.margins = SheetInsets(top:1,bottom:0.5,left:0.25,right:0.75)
+    precondition(geometry.margins.inside(CGRect(x:0,y:0,width:612,height:792)) == CGRect(x:18,y:36,width:540,height:684))
+    let customStyle = PrintStyle(geometry,duplex:false)
+    let decoded = try JSONDecoder().decode(PrintStyle.self,from:JSONEncoder().encode(customStyle))
+    precondition(decoded.applying(to:Format()).margins == geometry.margins)
+    geometry.margins.left = -1
+    precondition(!PrintStyle(geometry,duplex:false).valid)
+    geometry = Format()
+    geometry.scale = 200
+    var clippedPages = [Int]()
+    let croppedPDF = geometry.render(testDoc) { clippedPages.append($0) }
+    precondition(croppedPDF != nil && clippedPages == [2])
+    geometry.scale = 100
+    geometry.edits.rotate(1,by:90)
+    geometry.edits.move(1,to:0,count:2)
+    precondition(geometry.edits.turns[1] == 90)
+    let rotated = PDFDocument(data:geometry.render(testDoc)!)!
+    precondition(!looksBlank(rotated.page(at:0)!) && looksBlank(rotated.page(at:1)!))
+    geometry.edits.rotate(1,by:-90)
+    precondition(geometry.edits.turns.isEmpty)
     exit(0)
 }
 let app = App()

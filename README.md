@@ -4,6 +4,14 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
+## Page layout
+
+In **Advanced → Sheet margins**, choose a uniform inset or adjust each edge from 0 to 2 inches. Insets apply around the full sheet before pages are arranged. The source PDF keeps its own whitespace. Margins are saved in presets. Older presets use zero added margin.
+
+Use **Edit pages** to rotate individual originals in quarter turns. Rotations follow the page through reordering, can be undone and stay with the current document.
+
+Above 100% scale, SimplePrint samples the parts of each PDF page outside its layout cell for visible content. **Fit** restores 100%. Quick Print stops if this check flags clipping. The check is approximate and does not measure a physical printer’s unprintable edges.
+
 ## Presets and Quick Print
 
 In a print window, choose **Presets → Save Current Settings**. Presets capture paper, layout, color, scale, pages per sheet, ink saving, quality, duplex and binding. Select a name to preview it, or **Quick Print to Selected Printer → Print with …** to send immediately. Both paths retain this job’s copies, range, exclusions, blank pages setting, ordering and collation. Applying a preset resets driver-specific options.

@@ -10,24 +10,28 @@ struct PrintStyle:Codable,Equatable {
     var economy:Bool
     var duplex:Bool
     var edge:String
+    var margins:SheetInsets?
     var quality:Int
     init(_ f:Format, duplex:Bool, edge:FlipEdge = .automatic, quality:Int = 0) {
+        margins = f.margins == SheetInsets() ? nil : f.margins
         paper = f.paper; landscape = f.landscape; mono = f.mono; scale = f.scale
         perSheet = f.perSheet; economy = f.economy; self.duplex = duplex
         self.edge = edge.rawValue; self.quality = quality
     }
     var valid:Bool {
-        ["Letter","A4"].contains(paper) && [1,2,4,6,9,16].contains(perSheet) &&
+        (margins?.valid ?? true) && ["Letter","A4"].contains(paper) && [1,2,4,6,9,16].contains(perSheet) &&
         (10...200).contains(scale) && [0,3,4,5].contains(quality) && FlipEdge(rawValue:edge) != nil
     }
     func applying(to source:Format) -> Format {
         var result = source
+        result.margins = margins ?? SheetInsets()
         result.paper = paper; result.landscape = landscape; result.mono = mono
         result.scale = scale; result.perSheet = perSheet; result.economy = economy
         return result
     }
     var summary:String {
         var parts = [paper,landscape ? "Landscape" : "Portrait",mono ? "B&W" : "Color",duplex ? "Two-sided" : "One-sided"]
+        if margins != nil { parts.append("Margins") }
         if perSheet > 1 { parts.append("\(perSheet) per side") }
         if scale != 100 { parts.append("\(Int(scale))%") }
         if economy { parts.append("Save ink") }

@@ -15,7 +15,7 @@ struct Preview: NSViewRepresentable {
             guard let view, let doc = view.document, let page = view.currentPage else { return }
             let index = doc.index(for:page)
             guard index < doc.pageCount else { return }
-            badge.stringValue = "  Page \(index+1) of \(doc.pageCount)  "
+            badge.stringValue = "Page \(index+1) of \(doc.pageCount)"
             pill.isHidden = false
             hide?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.pill.isHidden = true }
@@ -50,7 +50,7 @@ struct Preview: NSViewRepresentable {
             pill.heightAnchor.constraint(equalToConstant:26),
             badge.centerYAnchor.constraint(equalTo:pill.centerYAnchor),
             badge.centerXAnchor.constraint(equalTo:pill.centerXAnchor),
-            pill.widthAnchor.constraint(equalTo:badge.widthAnchor,constant:12)
+            pill.widthAnchor.constraint(equalTo:badge.widthAnchor,constant:24)
         ])
         NotificationCenter.default.addObserver(c,selector:#selector(Coordinator.scrolled(_:)),name:.PDFViewPageChanged,object:view)
         if let clip = view.subviews.compactMap({$0 as? NSScrollView}).first?.contentView {
@@ -105,13 +105,22 @@ struct Destination: View {
                 reload()
             } label: {
                 HStack {
-                    Image(systemName:"printer")
-                    Text(devices.first(where:{$0.id == name}).map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
-                        .lineLimit(2)
+                    let printer = devices.first { $0.id == name }
+                    if let icon = printer?.icon {
+                        Image(nsImage:icon).resizable().scaledToFit().frame(width:30,height:30)
+                    } else { Image(systemName:"printer").frame(width:30) }
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(printer.map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
+                            .fontWeight(.medium).lineLimit(2).multilineTextAlignment(.leading)
+                        if let p = printer {
+                            let detail = [p.connection,p.status].filter { !$0.isEmpty }.joined(separator:" · ")
+                            if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(detail) }
+                        }
+                    }
                     Spacer()
                     Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                }.padding(5).contentShape(Rectangle())
-            }.popover(isPresented:$showing) {
+                }.padding(9).background(.quaternary,in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+                }.buttonStyle(.plain).popover(isPresented:$showing) {
                 VStack(alignment:.leading,spacing:10) {
                     HStack {
                         Text("Choose a printer").font(.headline)
@@ -144,14 +153,7 @@ struct Destination: View {
                     }.frame(height:min(320,CGFloat(devices.count)*66))
                 }.padding(18).frame(width:340)
             }
-            if let p = devices.first(where:{$0.id == name}) {
-                HStack {
-                    if let icon = p.icon {
-                        Image(nsImage:icon).resizable().scaledToFit().frame(width:24,height:24)
-                    } else { Image(systemName:"printer") }
-                    Text([p.connection,p.status,p.standard ? "Default" : ""].filter{!$0.isEmpty}.joined(separator:" · "))
-                }.font(.callout).foregroundStyle(.secondary)
-            } else if loaded && devices.isEmpty {
+            if loaded && devices.isEmpty {
                 Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
             }
 
@@ -185,15 +187,7 @@ struct Destination: View {
         }
     }
 }
-extension View {
-    @ViewBuilder func glassPanel() -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular,in:RoundedRectangle(cornerRadius:24))
-        } else {
-            self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:22))
-        }
-    }
-}
+
 struct PageTile:View {
     let doc:PDFDocument
     let index:Int
@@ -237,19 +231,12 @@ struct ChoiceRow:View {
     var body:some View {
         HStack(spacing:8) {
             Text(title).frame(width:54,alignment:.leading)
-            HStack(spacing:2) {
-                segment(first,false)
-                segment(second,true)
-            }.padding(3).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
-        }.accessibilityElement(children:.contain).accessibilityLabel(title)
-    }
-    func segment(_ label:String,_ flag:Bool) -> some View {
-        Button { value = flag } label: {
-            Text(label).font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.9)
-                .frame(maxWidth:.infinity).frame(height:26)
-                .background(value == flag ? Color(nsColor:.controlBackgroundColor) : Color.clear,in:RoundedRectangle(cornerRadius:7))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(value == flag ? .isSelected : [])
+            Picker(title,selection:$value) {
+                Text(first).tag(false)
+                Text(second).tag(true)
+            }.labelsHidden().pickerStyle(.segmented).controlSize(.regular)
+                .frame(maxWidth:.infinity,minHeight:28)
+            }.accessibilityElement(children:.contain)
     }
 }
 struct MarginEditor:View {
@@ -287,7 +274,17 @@ struct MarginEditor:View {
     }
 }
 
+func quickPrintPDF(_ input:Data, format:Format) throws -> Data {
+    var risk = false
+    guard let pdf = PDFDocument(data:input), let data = format.render(pdf,clipped:{ _ in risk = true }) else {
+        throw Failure("Couldn’t prepare the preset.")
+    }
+    guard !risk else { throw Failure("Quick Print stopped because content may be clipped. Select the preset to review it.") }
+    return data
+}
+
 struct Job: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cropped:[Int] = []
     private func turn(_ id:Int,by angle:Int) {
         remember()
@@ -340,19 +337,19 @@ struct Job: View {
                     }
                 }.padding(.horizontal,3)
             }.frame(height:144)
-        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+        }.padding(12).glassPanel(18)
     }
     private var canvas:some View {
         VStack(spacing:8) {
             HStack {
                 Button { editingPages.toggle() } label: {
                     Label(editingPages ? "Done" : "Edit pages",systemImage:"rectangle.stack")
-                }.disabled(scanning)
+                }.disabled(scanning).buttonStyle(.borderless)
                 Spacer()
                 if scanning { ProgressView().controlSize(.small) }
                 else if scan { Text("\(format.skipped.count) blank").font(.caption).foregroundStyle(.secondary) }
                 Toggle("Skip blank pages",isOn:$scan).toggleStyle(.switch).controlSize(.small)
-            }
+            }.padding(.horizontal,14).padding(.vertical,9).glassPanel(18)
             Group {
                 if let result {
                     Preview(doc:result).saturation(format.mono ? 0 : 1)
@@ -402,7 +399,7 @@ struct Job: View {
     private func copyButton(_ symbol:String,_ change:Int) -> some View {
         Button { quantity = String(min(99,max(1,copies+change))) } label: {
             Image(systemName:symbol).font(.system(size:12,weight:.semibold))
-                .frame(width:28,height:28).background(.quaternary,in:Circle()).contentShape(Circle())
+                .frame(width:32,height:28).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .disabled(change < 0 ? copies <= 1 : copies >= 99)
             .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
@@ -428,7 +425,7 @@ struct Job: View {
             }
             if !library.data.entries.isEmpty {
                 Divider()
-                Menu("Quick Print to Selected Printer") {
+                Menu("Quick Print") {
                     ForEach(library.data.entries) { item in
                         Button("Print with "+item.name) { submit(quick:item.style) }
                     }
@@ -481,7 +478,7 @@ struct Job: View {
     var body:some View {
         HStack(spacing:16) {
             canvas
-            VStack(alignment:.leading,spacing:14) {
+            VStack(alignment:.leading,spacing:12) {
                 HStack {
                     Text("Print").font(.title2.weight(.semibold))
                     Spacer()
@@ -491,7 +488,7 @@ struct Job: View {
                         .keyboardShortcut(",",modifiers:.command)
                 }
                 ScrollView {
-                    VStack(alignment:.leading,spacing:14) {
+                    VStack(alignment:.leading,spacing:10) {
                         Destination(name:$name,readiness:{ ready = $0 })
                         Picker("Pages",selection:$format.parity) {
                             Text("All (\(source.pageCount))").tag(0)
@@ -504,32 +501,41 @@ struct Job: View {
                             history.removeAll()
                         }
                         if format.parity == 3 {
-                            TextField("1–3, 5",text:$format.range).accessibilityLabel("Page range")
+                            TextField("1-3, 5",text:$format.range).accessibilityLabel("Page range")
                         }
                         HStack {
                             Text("Copies")
                             Spacer()
-                            copyButton("minus",-1)
-                            TextField("1",text:$quantity).textFieldStyle(.plain).monospacedDigit().frame(width:48,height:28).background(.quaternary,in:RoundedRectangle(cornerRadius:8)).multilineTextAlignment(.center).accessibilityLabel("Copies")
-                            copyButton("plus",1)
+                            HStack(spacing:0) {
+                                copyButton("minus",-1)
+                                TextField("1",text:$quantity).textFieldStyle(.plain).monospacedDigit()
+                                    .frame(width:44,height:28).multilineTextAlignment(.center).accessibilityLabel("Copies")
+                                copyButton("plus",1)
+                            }.background(.quaternary,in:RoundedRectangle(cornerRadius:10))
                         }
                         if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
                         ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
                         ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 }))
                         ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided)
-                        Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
+                        HStack {
+                            Text("Save ink")
+                            Spacer()
+                            Toggle("Save ink",isOn:$format.economy).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        }
                             .help("Lighten text and images.")
                         Divider()
                         Button {
-                            withAnimation(.easeInOut(duration:0.16)) { expanded.toggle() }
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { expanded.toggle() }
                         } label: {
                             HStack {
                                 Text("Advanced").fontWeight(.medium)
                                 Spacer()
+                                Text((format.paper == "Letter" ? "Letter" : format.paper) + " · " + String(Int(format.scale)) + "%")
+                                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                                 Image(systemName:"chevron.right").foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                            }.padding(.horizontal,3).frame(maxWidth:.infinity,minHeight:44)
+                            }.frame(maxWidth:.infinity,minHeight:36)
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -537,15 +543,16 @@ struct Job: View {
 
                     }.padding(4)
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                Divider()
+                if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
                 HStack {
                     let count = format.selection(source).count
                     let total = count * copies
                     let sheets = format.sheets(count,copies:copies,duplex:twoSided)
-                    VStack(alignment:.leading) {
+                    VStack(alignment:.leading,spacing:2) {
                         Text("\(sheets) \(sheets == 1 ? "sheet" : "sheets")")
                         Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
-                    }
+                    }.monospacedDigit().fixedSize()
                     Spacer()
                     Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
                         .buttonStyle(.plain).help("Save PDF (⌘S)").accessibilityLabel("Save PDF")
@@ -555,9 +562,9 @@ struct Job: View {
                     Button(busy ? "Sending…" : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
-                }.controlSize(.large)
-            }.padding(22).frame(width:368).glassPanel().disabled(busy)
-        }.padding(16).background(.thinMaterial)
+                }.controlSize(.regular)
+                }.padding(18).frame(width:364).glassPanel().disabled(busy)
+                }.padding(14).background(Color(nsColor:.windowBackgroundColor))
          .onChange(of:name,initial:true) { _,queue in
             let defaults = UserDefaults.standard
             apply(library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) ??
@@ -591,12 +598,14 @@ struct Job: View {
         }
     }
     private var advanced:some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:12) {
+            if twoSided {
             Picker("Flip on",selection:$flip) {
                 Text(format.landscape ? "Auto (short edge)" : "Auto (long edge)").tag(FlipEdge.automatic)
                 Text("Long edge").tag(FlipEdge.long)
                 Text("Short edge").tag(FlipEdge.short)
-            }.disabled(!twoSided)
+            }
+            }
             Picker("Paper",selection:$format.paper) {
                 Text("US Letter").tag("Letter")
                 Text("A4").tag("A4")
@@ -627,7 +636,7 @@ struct Job: View {
                 DeviceControls(queue:name,selections:$selections,quality:$quality).id(name)
             }
             Toggle("Reverse page order",isOn:$format.reverse)
-            Toggle("Collate copies",isOn:$collate).disabled(copies == 1)
+            if copies > 1 { Toggle("Collate copies",isOn:$collate) }
         }
     }
     func exportPDF() {
@@ -672,10 +681,7 @@ struct Job: View {
                 guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
                 let data:Data
                 if quick != nil {
-                    var risk = false
-                    guard let pdf = PDFDocument(data:input),let renderedPDF = format.render(pdf,clipped:{ _ in risk = true }) else { throw Failure("Couldn’t prepare the preset.") }
-                    guard !risk else { throw Failure("Quick Print stopped because content may be clipped. Select the preset to review it.") }
-                    data = renderedPDF
+                    data = try quickPrintPDF(input,format:format)
                 } else { data = existing }
                 let additional = selectedOptions.isEmpty ? [] : try DeviceOption.arguments(selectedOptions,from:DeviceOption.read(queue))
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")

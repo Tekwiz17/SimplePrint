@@ -4,16 +4,16 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 cp Drivers.json LICENSE SimplePrint.ppd "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER:-2}" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.0}" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.1}" "$app/Contents/Info.plist"
 swift Icon.swift
 iconutil -c icns AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 scan=SimpleScan.app/Contents
 mkdir -p "$scan/MacOS" "$scan/Resources"
 cp Scan.plist "$scan/Info.plist"
 cp LICENSE "$app/Contents/Resources/AppIcon.icns" "$scan/Resources/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.0}" "$scan/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION:-0.4.1}" "$scan/Info.plist"
 for cpu in arm64 x86_64; do
-  swiftc -parse-as-library -swift-version 5 -target "$cpu-apple-macos14.0" SimpleScan.swift -o "scan-$cpu"
+  swiftc -parse-as-library -swift-version 5 -target "$cpu-apple-macos14.0" SimpleScan.swift Surfaces.swift -o "scan-$cpu"
 done
 lipo -create scan-arm64 scan-x86_64 -output "$scan/MacOS/SimpleScan"
 codesign --force --sign - SimpleScan.app
@@ -21,7 +21,7 @@ codesign --verify --strict SimpleScan.app
 "$scan/MacOS/SimpleScan" --test
 ditto -c -k --keepParent SimpleScan.app SimpleScan.zip
 for cpu in arm64 x86_64; do
-  swiftc -import-objc-header Printing.h -lcups -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift Presets.swift Updater.swift QueuePanel.swift Connections.swift Drivers.swift VendorInstaller.swift DeviceOptions.swift Settings.swift PrinterWizard.swift PrinterManager.swift PrintEngine.swift PrintDialog.swift -o "print-$cpu"
+  swiftc -import-objc-header Printing.h -lcups -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift Presets.swift Updater.swift QueuePanel.swift Connections.swift Drivers.swift VendorInstaller.swift DeviceOptions.swift Settings.swift PrinterWizard.swift PrinterManager.swift PrintEngine.swift PrintDialog.swift Surfaces.swift -o "print-$cpu"
 done
 lipo -create print-arm64 print-x86_64 -output "$app/Contents/MacOS/SimplePrint"
 codesign --force --sign - "$app"

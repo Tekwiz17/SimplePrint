@@ -342,12 +342,19 @@ if CommandLine.arguments.contains("--test") {
     let croppedPDF = geometry.render(testDoc) { clippedPages.append($0) }
     FileHandle.standardError.write(Data("Clipped pages at 200%: \(clippedPages)\n".utf8))
     checkTest(croppedPDF != nil && clippedPages == [2])
+    checkTest((try? quickPrintPDF(sample as Data,format:geometry)) == nil)
     geometry.scale = 100
+    checkTest((try? quickPrintPDF(sample as Data,format:geometry)) != nil)
     geometry.edits.rotate(1,by:90)
     geometry.edits.move(1,to:0,count:2)
     checkTest(geometry.edits.turns[1] == 90)
     let rotated = PDFDocument(data:geometry.render(testDoc)!)!
     checkTest(!looksBlank(rotated.page(at:0)!) && looksBlank(rotated.page(at:1)!))
+    let reapplied = decoded.applying(to:geometry)
+    checkTest(reapplied.edits == geometry.edits && reapplied.margins == decoded.margins)
+    checkTest(reapplied.selection(testDoc) == [1,0])
+    let legacy = try JSONDecoder().decode(PrintStyle.self,from:JSONEncoder().encode(PrintStyle(Format(),duplex:true)))
+    checkTest(legacy.applying(to:reapplied).margins == SheetInsets() && legacy.duplex)
     geometry.edits.rotate(1,by:-90)
     checkTest(geometry.edits.turns.isEmpty)
     exit(0)

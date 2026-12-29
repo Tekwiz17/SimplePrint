@@ -135,6 +135,7 @@ struct Review: NSViewRepresentable {
         let doc = PDFDocument()
         doc.insert(sheet.output(),at:0)
         view.document = doc
+        view.backgroundColor = .clear
         view.autoScales = true
         return view
     }
@@ -145,7 +146,11 @@ struct Workspace: View {
     @ObservedObject var model:Studio
     var body:some View {
         NavigationSplitView {
-            List(selection:$model.selection) {
+            List(selection:Binding<UUID?>(get:{ model.scanning ? nil : model.selection },set:{ id in
+                guard let id else { return }
+                model.selection = id
+                model.scanning = false
+            })) {
                 ForEach(Array(model.pages.enumerated()),id:\.element.id) { i,item in
                     HStack(spacing:12) {
                         Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
@@ -153,9 +158,9 @@ struct Workspace: View {
                         Text("Page \(i+1)").monospacedDigit()
                     }.padding(.vertical,4).tag(item.id)
                 }.onMove { from,to in model.pages.move(fromOffsets:from,toOffset:to); model.dirty = true }
-            }.onChange(of:model.selection) { _,id in if id != nil && NSApp.currentEvent?.type == .leftMouseDown { model.scanning = false } }
+            }.listStyle(.sidebar)
             .safeAreaInset(edge:.bottom) {
-                Button("Add Files…",systemImage:"plus",action:model.choose).padding()
+                if !model.pages.isEmpty || model.device != nil { Button("Add Files…",systemImage:"plus",action:model.choose).keyboardShortcut("o").padding(12) }
             }.navigationSplitViewColumnWidth(min:168,ideal:190,max:280)
         } detail: {
             VStack(spacing:0) {
@@ -168,16 +173,22 @@ struct Workspace: View {
                         }.fixedSize().padding(10)
                         Capture(studio:model,device:device)
                     } else {
-                        ContentUnavailableView("Looking for scanners",systemImage:"scanner",description:Text("Connect by USB or join the scanner’s Wi-Fi network. You can also add files from your Mac."))
+                        ContentUnavailableView {
+                            Label("Looking for scanners",systemImage:"scanner")
+                        } description: {
+                            Text("Connect by USB or join the scanner’s Wi-Fi network.")
+                        } actions: {
+                            if model.pages.isEmpty { Button("Add Files…",action:model.choose).keyboardShortcut("o") }
+                        }
                     }
                 } else if let i = model.index {
                     Review(sheet:model.pages[i]).id("\(model.pages[i].id)-\(model.pages[i].angle)")
                 } else {
                     ContentUnavailableView("Select a page",systemImage:"doc")
                 }
-                Divider()
-                HStack {
-                    if let i = model.index {
+                if !model.pages.isEmpty {
+                HStack(spacing:12) {
+                    if !model.scanning, let i = model.index {
                         Button("Rotate",systemImage:"rotate.right") {
                             model.pages[i].angle = (model.pages[i].angle+90)%360
                             model.dirty = true
@@ -193,14 +204,15 @@ struct Workspace: View {
                     Spacer()
                     Text(model.pages.count == 1 ? "1 page" : "\(model.pages.count) pages").foregroundStyle(.secondary)
                     Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(model.pages.isEmpty)
-                }.padding(14).background(.bar)
+                }.padding(.horizontal,16).padding(.vertical,10).glassPanel(20).padding(12)
+                }
             }
             .toolbar {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
                     Text("Review").tag(false)
-                }.pickerStyle(.segmented).fixedSize()
-                Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }
+                }.pickerStyle(.segmented).fixedSize().disabled(model.pages.isEmpty)
+                Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
             }
         }.frame(minWidth:1000,minHeight:670)
         .onAppear { model.start() }

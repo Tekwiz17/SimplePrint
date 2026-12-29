@@ -47,12 +47,17 @@ struct SettingsPane:View {
     var body:some View {
         NavigationSplitView {
             List(selection:$pane) {
-                Section("SimplePrint") {
-                    ForEach([Pane.general,.presets,.printers,.add,.drivers,.diagnostics],id:\.self) { item in
+                Section {
+                    ForEach([Pane.general,.presets],id:\.self) { item in
                         Label(item.rawValue,systemImage:item.symbol).tag(item)
                     }
                 }
-                Section {
+                Section("Printers") {
+                    ForEach([Pane.printers,.add,.drivers,.diagnostics],id:\.self) { item in
+                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                    }
+                }
+                Section("App") {
                     ForEach([Pane.updates,.about],id:\.self) { item in
                         Label(item.rawValue,systemImage:item.symbol).badge(item == .updates && updates.release != nil ? 1 : 0).tag(item)
                     }
@@ -68,14 +73,14 @@ struct SettingsPane:View {
         } detail: {
             VStack(alignment:.leading,spacing:0) {
                 HStack {
-                    Text(current.rawValue).font(.title.bold())
+                    Text(current.rawValue).font(.title2.weight(.semibold))
                     Spacer()
                     if [.printers,.drivers,.diagnostics,.add].contains(current) {
                         if let refreshed { Text(refreshed,style:.time).font(.caption).foregroundStyle(.secondary) }
                         Button { refreshID = UUID() } label: { Image(systemName:"arrow.clockwise") }
-                            .buttonStyle(.borderless).help("Refresh printer status")
+                            .buttonStyle(.borderless).help("Refresh printer status").accessibilityLabel("Refresh printer status")
                     }
-                }.padding(.horizontal,22).padding(.top,18)
+                }.padding(.horizontal,22).padding(.top,16).padding(.bottom,4)
                 Form { content }.formStyle(.grouped).id(current)
                 if !note.isEmpty {
                     HStack { Text(note).textSelection(.enabled); Spacer(); Button("Dismiss") { note = "" } }.padding()
@@ -166,17 +171,17 @@ struct SettingsPane:View {
     @ViewBuilder var general:some View {
         Section {
             HStack(spacing:12) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:48,height:48)
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 VStack(alignment:.leading,spacing:4) {
-                    Text("SimplePrint Printer").font(.headline)
+                    Text("Virtual printer").font(.headline)
                     Label(active ? "Installed" : "Not installed",systemImage:active ? "checkmark.circle.fill" : "minus.circle")
                         .foregroundStyle(active ? Color.green : Color.secondary)
                 }
                 Spacer()
-                if !active { Button("Add Printer",action:configure).buttonStyle(.borderedProminent) }
+                if !active { Button("Set Up SimplePrint",action:configure).buttonStyle(.borderedProminent) }
             }
             if active {
-                DisclosureGroup("Manage virtual printer") {
+                DisclosureGroup(pending ? "Manage · Update available" : "Manage") {
                     if pending {
                         Button("Update printer definition") {
                             do { try updateQueue(allowPrompt:true); pending = needsUpdate(); note = "" }
@@ -186,8 +191,7 @@ struct SettingsPane:View {
                     Button("Remove SimplePrint Printer",role:.destructive) { removing = true }
                 }
             }
-        }
-        Section {
+        
             Toggle("Open at login",isOn:Binding(get:{login},set:{ enabled in
                 do {
                     if enabled { try SMAppService.mainApp.register() }
@@ -196,7 +200,9 @@ struct SettingsPane:View {
                 } catch { note = error.localizedDescription }
                 login = SMAppService.mainApp.status == .enabled
             })).toggleStyle(.switch)
-            Destination(name:$name)
+            }
+            Section("Print defaults") {
+                Destination(name:$name)
             Picker("Default color",selection:$mono) {
                 Text("Black & white").tag(true)
                 Text("Color").tag(false)
@@ -205,10 +211,13 @@ struct SettingsPane:View {
                 Text("US Letter").tag("Letter")
                 Text("A4").tag("A4")
             }
-            Toggle("Two-sided by default",isOn:$duplex).toggleStyle(.switch)
-            Toggle("Remember print settings",isOn:$remember).toggleStyle(.switch)
-        } header: { Text("Preferences") } footer: {
-            Text("Remember saves print preferences separately for each printer. Assign a default in Presets. Closing Settings keeps SimplePrint running.")
+            Toggle("Two-sided",isOn:$duplex).toggleStyle(.switch)
+            }
+            Section {
+                Toggle("Remember settings per printer",isOn:$remember).toggleStyle(.switch)
+            } footer: {
+                Text("A printer’s assigned preset takes priority.").foregroundStyle(.secondary)
+                Button("Manage Presets") { pane = .presets }.buttonStyle(.link)
         }
     }
 

@@ -38,7 +38,7 @@ jobs:
         run: |
           tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimpleScan.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Optional SimpleScan beta in SimpleScan.zip. Scan or import pages, reorder, rotate and save one PDF. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          gh release create "$tag" SimplePrint.zip SimpleScan.zip SimplePrint-source.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Simplified print controls, printer status, Settings navigation and SimpleScan review. Liquid Glass on macOS 26 with material fallbacks. SimpleScan.zip is optional. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
       - name: Report build result
         if: always()
         env:

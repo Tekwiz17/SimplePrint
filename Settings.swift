@@ -35,6 +35,7 @@ struct SettingsPane:View {
     @State var removing = false
     @State var list:[Printer] = []
     @State var loading = true
+    @State private var connection:Printer?
     @State private var openQueue:Printer?
     @State var count:[String:Int] = [:]
     @State var refreshed:Date?
@@ -93,6 +94,7 @@ struct SettingsPane:View {
                 try? await Task.sleep(nanoseconds:5_000_000_000)
             }
         }
+        .sheet(item:$connection) { p in ConnectionPanel(original:p,finished:{ refreshID = UUID() }) }
         .sheet(item:$openQueue) { printer in QueuePanel(queue:printer) }
         .alert("Remove the SimplePrint printer?",isPresented:$removing) {
             Button("Cancel",role:.cancel) {}
@@ -119,10 +121,28 @@ struct SettingsPane:View {
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
                 LabeledContent("PDF receiver",value:app.receiverStatus)
+                if app.receiverStatus == "Unavailable" {
+                    Button("Restart PDF Receiver") {
+                        do { try app.startReceiver(); refreshID = UUID() }
+                        catch { note = error.localizedDescription }
+                    }
+                }
                 if active { LabeledContent("Printer definition",value:pending ? "Update available" : "Current") }
                 Button("Manage in General") { pane = .general }
             }
-            Section("Print queues") { inventoryRows }
+            Section("Print queues") {
+                if list.isEmpty { inventoryRows }
+                ForEach(list) { p in
+                    HStack {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(p.name).fontWeight(.medium)
+                            Text([p.connection,p.status,p.queueState].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Check Connection") { connection = p }
+                    }
+                }
+            }
             Button("Open Printers & Scanners",action:systemPrinters)
         case .updates: UpdatesPane()
         case .about:
@@ -221,7 +241,11 @@ struct SettingsPane:View {
                     LabeledContent("macOS default",value:p.standard ? "Yes" : "No")
                 } else {
                     if let hint = p.guidance { Text(hint).foregroundStyle(.secondary) }
-                    Button("Manage Queue & Test Page…") { openQueue = p }
+                    HStack {
+                        Button("Manage Queue & Test Page…") { openQueue = p }
+                        Spacer()
+                        Button("Check Connection") { connection = p }
+                    }
                     if let jobs = count[p.id] { LabeledContent("Queued jobs",value:String(jobs)) }
                     LabeledContent("Ink and toner",value:p.supplies.isEmpty ? "Not reported" : p.supplies)
                     if name != p.id {

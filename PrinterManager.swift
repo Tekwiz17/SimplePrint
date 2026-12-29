@@ -42,7 +42,7 @@ struct Printer:Identifiable {
         }
     }
     var available:Bool {
-        guidance == nil && options["printer-state"] != "5"
+        guidance == nil && !paused && !rejecting
     }
     var supplies:String {
         let names = (options["marker-names"] ?? "").components(separatedBy:",")
@@ -55,11 +55,12 @@ struct Printer:Identifiable {
     var status:String {
         let reasons = options["printer-state-reasons"] ?? ""
         if ["offline","not-connected","printer-unreachable","connecting-to-device","shutdown"].contains(where:{ reasons.contains($0) }) { return "Offline" }
-        if options["printer-is-accepting-jobs"] == "false" { return "Jobs paused" }
         if reasons.contains("media-jam") { return "Paper jam" }
         if reasons.contains("cover-open") { return "Cover open" }
         if reasons.contains("marker-supply-empty") { return "Replace ink or toner" }
         if reasons.contains("media-empty") { return "Out of paper" }
+        if rejecting { return "Jobs paused" }
+        if paused { return "Paused" }
         if reasons.contains("marker-supply-low") || reasons.contains("toner-low") { return "Low ink or toner" }
         switch options["printer-state"] {
         case "3": return "Idle"

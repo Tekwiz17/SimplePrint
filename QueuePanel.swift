@@ -37,7 +37,7 @@ extension Printer {
         case "Out of paper": return "Load the selected paper size and check the tray."
         case "Cover open": return "Close the printer cover."
         case "Replace ink or toner": return "Check the printer display for the empty supply."
-        case "Paused","Jobs paused": return "Resume the queue in Printers & Scanners after resolving the printer error."
+        case "Paused","Jobs paused": return "Resolve the printer error, then use Check Connection to resume the queue."
         default: return nil
         }
     }

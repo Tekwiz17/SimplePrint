@@ -19,6 +19,12 @@ Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes th
 
 **Updating** · Install 0.2.6 manually once. From then on, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The previous app stays in ~/Library/Application Support/SimplePrint/Backups. If reopening fails, quit the app and copy the previous version back into Applications. Remove old backups manually when no longer needed. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
+## Connection diagnostics
+
+Choose **Check Connection** in My Printers or Diagnostics. For USB, SimplePrint compares the configured address with devices macOS reports. For supported network queues it attempts a TCP connection to the configured printer service for up to five seconds without sending a print job. A response confirms port reachability only.
+
+For a paused queue or one rejecting jobs, **Resume Queue** asks before enabling printing and accepting new jobs. Waiting jobs from any user can start. The app rechecks the destination first. If the PDF receiver failed, use **Restart PDF Receiver** in Diagnostics. No queue is deleted or redirected.
+
 ## Queue controls and test page
 
 Open **My Printers → Manage Queue & Test Page**. The list refreshes every three seconds while open and shows only your active jobs. Hold a waiting job or release a held one. Cancel targets a single job and asks for confirmation. Pages already sent to the printer may still print.

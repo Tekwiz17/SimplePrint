@@ -55,17 +55,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         default: return "Starting"
         }
     }
-    func applicationDidFinishLaunching(_ notification:Notification) {
-        do {
+    func startReceiver() throws {
+        guard receiverStatus != "Listening" else { return }
+        listener?.cancel()
             let params = NWParameters.tcp
             params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:49371)
             let server = try NWListener(using:params)
             listener = server
             server.newConnectionHandler = { Receiver($0).start() }
-            server.stateUpdateHandler = { state in
+            server.stateUpdateHandler = { [weak server] state in
+                guard let server, self.listener === server else { return }
                 if case .failed(let error) = state { self.alert(error.localizedDescription) }
             }
             server.start(queue:.main)
+    }
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        do {
+            do { try startReceiver() } catch { alert(error.localizedDescription) }
             standby = prepareJob()
             UpdateCenter.shared.schedule()
             NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
@@ -238,6 +244,14 @@ if CommandLine.arguments.contains("--test") {
         precondition(Candidate.endpoint(invalid) == nil)
     }
     precondition(Candidate.wired("direct usb://EPSON/ET-2850%20Series?serial=abc").first?.name == "EPSON ET-2850 Series")
+    precondition(ConnectionTest.endpoint("ipp://office.local/ipp/print") != nil)
+    precondition(ConnectionTest.endpoint("socket://192.168.1.2:9100") != nil)
+    precondition(ConnectionTest.endpoint("dnssd://Office%20Printer._ipp._tcp.local./") != nil)
+    precondition(ConnectionTest.endpoint(uri) == nil)
+    precondition(ConnectionTest.endpoint("file:///tmp/test") == nil)
+    let pausedQueue = Printer(id:"office",options:["printer-state":"5","device-uri":"ipp://office.local/ipp/print"],standard:false)
+    precondition(pausedQueue.repairable && !pausedQueue.available)
+    precondition(!Printer(id:"SimplePrint",options:pausedQueue.options,standard:false).repairable)
     precondition(DriverRecord.catalog.count == 83)
     precondition(DriverRecord.match("Hewlett-Packard OfficeJet Pro 9015e")?.brand == "HP")
     let controls = DeviceOption.parse("MediaType/Media: *Plain Glossy\nBRResolution/Resolution: 300dpi *600dpi\nCNFeed/Feed: *Auto Rear\nHPEconoMode/Economy: *False True\nUntrusted/Other: A B")

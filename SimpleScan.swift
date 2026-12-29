@@ -44,6 +44,53 @@ struct Sheet: Identifiable {
 
 final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScannerDeviceViewDelegate {
     let browser = ICDeviceBrowser()
+    @Published var queues = [Printer]()
+    @Published var looking = false
+    private var refreshTask:Task<Void,Never>?
+    static func key(_ name:String) -> String {
+        name.lowercased().components(separatedBy:CharacterSet.alphanumerics.inverted)
+            .filter { !["series","airprint","bonjour","network","wireless"].contains($0) }.joined()
+    }
+    static func matches(_ printer:Printer,_ label:String) -> Bool {
+        let scanner = key(label)
+        return !scanner.isEmpty && [printer.name,printer.id,printer.options["printer-make-and-model"] ?? ""]
+            .contains { key($0) == scanner }
+    }
+    func candidates(_ p:Printer) -> [ICScannerDevice] {
+        devices.filter { scanner in
+            !String(describing:scanner.transportType).lowercased().contains("usb") &&
+            Studio.matches(p,scanner.name ?? "")
+        }
+    }
+    func label(_ scanner:ICScannerDevice) -> String {
+        let name = scanner.name ?? "Scanner"
+        if String(describing:scanner.transportType).lowercased().contains("usb") { return name+" · USB" }
+        let linked = queues.filter { p in
+            let found = candidates(p)
+            return found.count == 1 && found.first === scanner
+        }
+        if linked.count == 1, let p = linked.first { return p.name+" · SimplePrint" }
+        return name
+    }
+    func refreshQueues() {
+        refreshTask?.cancel()
+        looking = true
+        refreshTask = Task {
+            let found = await Task.detached(priority:.utility) { printers().filter { $0.connection == "Network" } }.value
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self.queues = found }
+            try? await Task.sleep(nanoseconds:3_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self.looking = false }
+        }
+    }
+    func retry() {
+        guard device == nil else { return }
+        browser.stop()
+        devices = []
+        refreshQueues()
+        browser.start()
+    }
     let folder = URL.picturesDirectory.appendingPathComponent("SimpleScan",isDirectory:true)
     @Published var devices = [ICScannerDevice]()
     @Published var device: ICScannerDevice?
@@ -59,6 +106,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         catch { warning = error.localizedDescription; return }
         browser.delegate = self
         browser.browsedDeviceTypeMask = ICDeviceTypeMask(rawValue:ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.shared.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue)!
+        refreshQueues()
         browser.start()
     }
     func deviceBrowser(_ browser:ICDeviceBrowser,didAdd newDevice:ICDevice,moreComing:Bool) {
@@ -166,18 +214,24 @@ struct Workspace: View {
             VStack(spacing:0) {
                 if model.scanning {
                     if let device = model.device {
-                        Menu(device.name ?? "Scanner") {
+                        Menu(model.label(device)) {
                             ForEach(model.devices,id:\.self) { scanner in
-                                Button(scanner.name ?? "Scanner") { model.device = scanner }
+                                Button(model.label(scanner)) { model.device = scanner }
                             }
                         }.lineLimit(1).frame(maxWidth:320).padding(.horizontal,12).padding(.vertical,8).glassPanel(18).padding(10)
                         Capture(studio:model,device:device)
                     } else {
                         ContentUnavailableView {
-                            Label("Looking for scanners",systemImage:"scanner")
+                            Label(model.looking ? "Looking for scanners…" : "No scanner found",systemImage:"scanner")
                         } description: {
-                            Text("Connect by USB or join the scanner’s Wi-Fi network.")
+                            Text("Connect your Mac and printer to the same home network. Allow SimpleScan in System Settings → Privacy & Security → Local Network.")
+                            if !model.queues.isEmpty {
+                                Text("SimplePrint printers: " + model.queues.map(\.name).joined(separator:", "))
+                                    .font(.callout).padding(.top,6)
+                                Text("Waiting for a compatible scanner to appear.").font(.caption)
+                            }
                         } actions: {
+                            Button("Search Again") { model.retry() }.disabled(model.looking)
                             if model.pages.isEmpty { Button("Add Files…",action:model.choose).keyboardShortcut("o") }
                         }
                     }
@@ -265,6 +319,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let pages = try! Sheet.read(file)
             try! FileManager.default.removeItem(at:file)
             precondition(pages.count == 2 && pages[0].page.rotation == 180 && pages[1].page.rotation == 90)
+            let wireless = Printer(id:"Office",options:["device-uri":"dnssd://Office","printer-make-and-model":"EPSON ET-2850 Series, AirPrint"],standard:false)
+            precondition(wireless.connection == "Network" && Studio.matches(wireless,"Epson ET 2850"))
+            precondition(!Studio.matches(wireless,"Epson ET-2851") && !Studio.matches(wireless,""))
             let model = Studio()
             model.pages = pages
             model.selection = pages[1].id

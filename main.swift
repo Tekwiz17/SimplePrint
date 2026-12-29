@@ -42,25 +42,7 @@ final class Receiver {
     }
 }
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var statusItem:NSStatusItem?
-    @MainActor @objc private func openScan() { ScanHelper.refresh(open:true) }
-    @objc private func showPreferences() { settings() }
-    @objc private func quitPrint() { NSApp.terminate(nil) }
-    private func installMenu() {
-        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName:"printer",accessibilityDescription:"SimplePrint")
-        item.button?.toolTip = "SimplePrint"
-        let menu = NSMenu()
-        func add(_ name:String,_ action:Selector,_ key:String) {
-            let entry = menu.addItem(withTitle:name,action:action,keyEquivalent:key)
-            entry.target = self
-        }
-        add("Open SimpleScan",#selector(openScan),"")
-        add("SimplePrint Settings…",#selector(showPreferences),",")
-        menu.addItem(.separator())
-        add("Quit SimplePrint",#selector(quitPrint),"q")
-        item.menu = menu
-        statusItem = item
+    private func observeScanner() {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(scanClosed(_:)),name:NSWorkspace.didTerminateApplicationNotification,object:nil)
     }
     @objc private func scanClosed(_ note:Notification) {
@@ -97,7 +79,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
         do { try startReceiver() } catch { alert(error.localizedDescription) }
-        installMenu()
+        observeScanner()
         standby = prepareJob()
         UpdateCenter.shared.schedule()
         DispatchQueue.main.async { ScanHelper.refresh(open:false) }
@@ -124,7 +106,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func settings() {
         if let prefs { present(prefs); return }
-        let w = window("SimplePrint Settings")
+        let w = window("Settings")
+        w.titlebarAppearsTransparent = false
         prefs = w
         w.styleMask.insert(.resizable)
         w.contentView = NSHostingView(rootView:SettingsPane())

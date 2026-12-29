@@ -94,11 +94,15 @@ struct PresetSettings:View {
     @ObservedObject var library = StyleLibrary.shared
     @State private var note = ""
     @State private var removing:SavedStyle?
+    @State private var creating = false
     @AppStorage("remember") var remember = false
     var body:some View {
         Section {
+            Button("New Preset…",systemImage:"plus") { creating = true }
+                .buttonStyle(.borderedProminent)
+                .sheet(isPresented:$creating) { PresetComposer() }
             if library.data.entries.isEmpty {
-                Text("Set up a job in the print panel, then choose Presets → Save Current Settings.").foregroundStyle(.secondary)
+                Text("Save your usual print settings here, then assign them to a printer below.").foregroundStyle(.secondary)
             }
             ForEach(library.data.entries) { item in
                 HStack {
@@ -156,5 +160,66 @@ struct PresetSettings:View {
             try JSONEncoder().encode(library.data.entries).write(to:url,options:.atomic)
             note = "Saved \(url.lastPathComponent)"
         } catch { note = error.localizedDescription }
+    }
+}
+
+
+private struct PresetComposer:View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var layout = Format.preferred()
+    @State private var duplex = UserDefaults.standard.bool(forKey:"duplex")
+    @State private var flip = FlipEdge.automatic
+    @State private var quality = 0
+    @State private var issue = ""
+    @FocusState private var editingName:Bool
+    var body:some View {
+        VStack(spacing:0) {
+            Text("New Preset").font(.title2.weight(.semibold)).padding(.top,18)
+            Form {
+                TextField("Name",text:$name,prompt:Text("School handouts")).focused($editingName)
+                Section {
+                    ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$layout.landscape)
+                    ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !layout.mono },set:{layout.mono = !$0}))
+                    ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$duplex)
+                    Toggle("Save ink",isOn:$layout.economy)
+                    Picker("Paper",selection:$layout.paper) {
+                        Text("US Letter").tag("Letter")
+                        Text("A4").tag("A4")
+                    }
+                }
+                DisclosureGroup("Advanced") {
+                    if duplex {
+                        Picker("Flip on",selection:$flip) {
+                            Text("Automatic").tag(FlipEdge.automatic)
+                            Text("Long edge").tag(FlipEdge.long)
+                            Text("Short edge").tag(FlipEdge.short)
+                        }
+                    }
+                    Picker("Pages per sheet",selection:$layout.perSheet) {
+                        ForEach([1,2,4,6,9,16],id:\.self) { Text(String($0)).tag($0) }
+                    }
+                    Slider(value:$layout.scale,in:10...200,step:1) { Text("Scale · \(Int(layout.scale))%") }
+                    MarginEditor(margins:$layout.margins)
+                    Picker("Quality",selection:$quality) {
+                        Text("Printer default").tag(0)
+                        Text("Draft").tag(3)
+                        Text("Normal").tag(4)
+                        Text("High").tag(5)
+                    }
+                }
+            }.formStyle(.grouped)
+            if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    do {
+                        try StyleLibrary.shared.data.insert(name,PrintStyle(layout,duplex:duplex,edge:flip,quality:quality))
+                        dismiss()
+                    } catch { issue = error.localizedDescription }
+                }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }.padding(16)
+        }.frame(width:430,height:470).onAppear { editingName = true }
     }
 }

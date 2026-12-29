@@ -81,7 +81,7 @@ struct SettingsPane:View {
                 HStack {
                     Text(current.rawValue).font(.title2.weight(.semibold))
                     Spacer()
-                    if [.printers,.drivers,.diagnostics,.add].contains(current) {
+                    if [.printers,.diagnostics,.add].contains(current) {
                         if let refreshed { Text(refreshed,style:.time).font(.caption).foregroundStyle(.secondary) }
                         Button { refreshID = UUID() } label: { Image(systemName:"arrow.clockwise") }
                             .buttonStyle(.borderless).help("Refresh printer status").accessibilityLabel("Refresh printer status")
@@ -121,7 +121,7 @@ struct SettingsPane:View {
         case .printers: inventory
         case .drivers:
             LibraryPane(printers:list,store:driverStore,addPrinter:{ pane = .add })
-            inventory
+            
         case .add:
             Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,findDriver:{ model in
                 if !driverStore.busy { driverStore.selected = model; driverStore.status = ""; driverStore.available = "" }
@@ -253,10 +253,10 @@ struct SettingsPane:View {
                 }
                 LabeledContent("Queue",value:p.id)
                 LabeledContent("Model / driver",value:p.options["printer-make-and-model"] ?? "Unavailable")
-                if current == .drivers {
+                DisclosureGroup("Connection details") {
                     LabeledContent("Connection",value:p.connection.isEmpty ? "Unknown" : p.connection)
                     LabeledContent("macOS default",value:p.standard ? "Yes" : "No")
-                } else {
+                }
                     if let model = p.driverRecord {
                         Button("Driver details") {
                             driverStore.selected = model
@@ -275,7 +275,7 @@ struct SettingsPane:View {
                     if name != p.id {
                         Button("Use as SimplePrint destination") { name = p.id }.disabled(!p.available)
                     } else { Button("Clear preferred destination") { name = "" } }
-                }
+                
             }
         }
         Button("Open Printers & Scanners",action:systemPrinters)

@@ -24,7 +24,7 @@ struct Failure: LocalizedError {
 }
 extension Printer {
     var available:Bool {
-        guidance == nil && !paused && !rejecting
+        !offline && guidance == nil && !paused && !rejecting
     }
     var supplies:String {
         let names = (options["marker-names"] ?? "").components(separatedBy:",")

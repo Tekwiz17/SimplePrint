@@ -9,9 +9,11 @@ struct Sheet: Identifiable {
     let id = UUID()
     let page: PDFPage
     var angle = 0
+    var crop:CGRect?
     func output() -> PDFPage {
         let result = page.copy() as! PDFPage
         result.rotation = (page.rotation + angle) % 360
+        if let crop { result.setBounds(crop,for:.cropBox) }
         return result
     }
     static func read(_ url: URL) throws -> [Sheet] {
@@ -45,6 +47,21 @@ struct Sheet: Identifiable {
 
 final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScannerDeviceViewDelegate {
     let browser = ICDeviceBrowser()
+        @Published var pending = [Sheet]()
+        @Published var resolved = [String:String]()
+        private var resolver = ScanResolver()
+        func stage(_ file:URL) throws {
+            let batch = try Sheet.read(file)
+            pending += batch
+        }
+        func accept() {
+            guard !pending.isEmpty else { return }
+            let page = pending.removeFirst()
+            pages.append(page)
+            selection = page.id
+            dirty = true
+            if pending.isEmpty { scanning = false }
+        }
     @Published var queues = [Printer]()
     @Published var looking = false
     private var refreshTask:Task<Void,Never>?
@@ -89,7 +106,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
             search.browseResultsChangedHandler = { [weak self,weak search] results,_ in
                 guard let self, let search, self.searches.contains(where:{ $0 === search }) else { return }
                 self.advertised[kind] = Set(results.compactMap { item -> String? in
-                    if case let .service(name,_,_,_) = item.endpoint { return name }
+                    if case let .service(name,_,_,_) = item.endpoint { self.resolver.find(name,type:kind); return name }
                     return nil
                 })
             }
@@ -137,6 +154,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     var index:Int? { pages.firstIndex { $0.id == selection } }
     func start() {
         guard browser.delegate == nil else { return }
+        resolver.resolved = { [weak self] label,address in self?.resolved[label] = address }
         do { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
         catch { warning = error.localizedDescription; return }
         browser.delegate = self
@@ -156,7 +174,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     func scannerDeviceView(_ view:IKScannerDeviceView!,didScanTo url:URL!,fileData data:Data!,error:Error!) {
         if let error { warning = error.localizedDescription; return }
         guard let url else { warning = "No file received. Check Pictures/SimpleScan."; return }
-        add([url])
+        do { try stage(url) } catch { warning = error.localizedDescription }
     }
     func scannerDeviceView(_ view:IKScannerDeviceView!,didEncounterError error:Error!) {
         warning = error?.localizedDescription
@@ -245,7 +263,7 @@ struct ScannerHelp:View {
             if !model.services.isEmpty {
                 Text("Scanner services on your network").font(.headline)
                 Text(model.services.joined(separator:", ")).lineLimit(3)
-                Text("macOS hasn’t made these scanners available yet. Check Printers & Scanners for an Open Scanner button or install the manufacturer’s scanner driver.")
+                Text("Choose Connect by Network to try direct scanning.")
             } else if !model.looking && !model.networkBlocked {
                 Text("No scanner service found. Wake the printer and check that network scanning is enabled.")
             }
@@ -255,6 +273,8 @@ struct ScannerHelp:View {
 
 struct Workspace: View {
     @ObservedObject var model:Studio
+    @StateObject private var direct = DirectScanner()
+    @State private var network = false
     var body:some View {
         NavigationSplitView {
             List(selection:Binding<UUID?>(get:{ model.scanning ? nil : model.selection },set:{ id in
@@ -269,14 +289,18 @@ struct Workspace: View {
                         Text("Page \(i+1)").monospacedDigit()
                     }.padding(.vertical,4).tag(item.id)
                 }.onMove { from,to in model.pages.move(fromOffsets:from,toOffset:to); model.dirty = true }
-            }.listStyle(.sidebar)
+            }.listStyle(.sidebar).disabled(!model.pending.isEmpty || direct.busy)
             .safeAreaInset(edge:.bottom) {
-                if !model.pages.isEmpty || model.device != nil { Button("Add PDF or Image…",systemImage:"plus",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.").padding(12) }
+                if !model.pages.isEmpty && !model.scanning && model.pending.isEmpty { Button("Add PDF or Image…",systemImage:"plus",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.").padding(12) }
             }.navigationSplitViewColumnWidth(min:168,ideal:190,max:280)
         } detail: {
             VStack(spacing:0) {
-                if model.scanning {
-                    if let device = model.device {
+                if !model.pending.isEmpty {
+                    PendingView(model:model)
+                } else if model.scanning {
+                    if network {
+                        NetworkPanel(model:model,direct:direct).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    } else if let device = model.device {
                         Menu(model.label(device)) {
                             ForEach(model.devices,id:\.self) { scanner in
                                 Button(model.label(scanner)) { model.device = scanner }
@@ -285,15 +309,16 @@ struct Workspace: View {
                         Capture(studio:model,device:device)
                     } else {
                         ContentUnavailableView {
-                            Label(model.networkBlocked ? "Local Network access needed" : model.looking ? "Looking for scanners…" : "No scanner ready",systemImage:"scanner")
+                            Label(model.networkBlocked ? "Local Network access needed" : "Choose a scanner",systemImage:"scanner")
                         } description: {
                             ScannerHelp(model:model)
                         } actions: {
+                            Button("Connect by Network…") { network = true }.buttonStyle(.borderedProminent)
                             Button("Local Network Settings…") {
                                 NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
                             }
                             Button("Search Again") { model.retry() }.disabled(model.looking)
-                            if model.pages.isEmpty { Button("Add PDF or Image…",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.") }
+                            
                         }
                     }
                 } else if let i = model.index {
@@ -301,7 +326,7 @@ struct Workspace: View {
                 } else {
                     ContentUnavailableView("Select a page",systemImage:"doc")
                 }
-                if !model.pages.isEmpty {
+                if !model.pages.isEmpty && model.pending.isEmpty {
                 HStack(spacing:12) {
                     if !model.scanning, let i = model.index {
                         Button("Rotate",systemImage:"rotate.right") {
@@ -323,11 +348,14 @@ struct Workspace: View {
                 }
             }
             .toolbar {
-                if !model.pages.isEmpty {
+                if model.scanning && model.pending.isEmpty && (model.device != nil || network) {
+                    Button(network ? "macOS Scanners" : "Network Scanner") { network.toggle() }.disabled(direct.busy)
+                }
+                if !model.pages.isEmpty && model.pending.isEmpty {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
                     Text("Review").tag(false)
-                }.pickerStyle(.segmented).fixedSize()
+                }.pickerStyle(.segmented).fixedSize().disabled(direct.busy)
                 }
                 Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
             }
@@ -356,6 +384,14 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if !studio.pending.isEmpty {
+            let confirm = NSAlert()
+            confirm.messageText = "Discard scans waiting for review?"
+            confirm.informativeText = "The originals will remain in Pictures/SimpleScan."
+            confirm.addButton(withTitle:"Keep Reviewing")
+            confirm.addButton(withTitle:"Discard Preview")
+            if confirm.runModal() != .alertSecondButtonReturn { return .terminateCancel }
+        }
         guard studio.dirty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Save your PDF before quitting?"
@@ -387,6 +423,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(!Studio.matches(wireless,"Epson ET-2851") && !Studio.matches(wireless,""))
             let model = Studio()
             precondition(model.pages.isEmpty && model.scanning)
+            model.pending = pages
+            model.accept()
+            precondition(model.pages.count == 1 && model.pending.count == 1)
+            model.accept()
+            precondition(!model.scanning && model.pending.isEmpty)
             model.pages = pages
             model.selection = pages[1].id
             model.pages.move(fromOffsets:IndexSet(integer:1),toOffset:0)
@@ -395,6 +436,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let result = try! Sheet.pdf(model.pages)
             precondition(PDFDocument(data:result)?.page(at:0)?.rotation == 180)
             precondition(pages[1].page.rotation == 90)
+            runNetworkTests()
             print("SimpleScan PDF test passed")
             exit(0)
         }

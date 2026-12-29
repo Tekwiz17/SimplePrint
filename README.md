@@ -4,6 +4,10 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
+## Printer status
+
+In General choose **Preferred printer**, including offline queues, or **None**. My Printers expands to show supplies reported by macOS. Offline levels may be stale. Network includes Ethernet and Wi-Fi. The connection switch appears only for two queues with matching model and serial evidence. Keep the connection you want selected before printing.
+
 ## SimpleScan (included)
 
 1. Install **SimplePrint.app** from SimplePrint.zip. From SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). The first click sets up the bundled scanner in **~/Applications** for your account and launches it. No second download.
@@ -15,7 +19,9 @@ After setup you can quit SimplePrint and launch SimpleScan from Finder (Go → G
 
 **Upgrading from 0.4.1** — Quit the old standalone SimpleScan and move it out of Applications to avoid duplicate results. Remove any old Dock shortcut and pin the new one. SimplePrint never replaces an unmanaged copy in ~/Applications. Quit SimpleScan before updating SimplePrint. The built-in updater checks the managed copy before restarting. When you replace SimplePrint manually, open the new copy to refresh SimpleScan. If SimpleScan is running, the refresh waits until it quits while SimplePrint is open. Moving SimplePrint does not change SimpleScan’s path. Older copies of SimplePrint from v0.4.3 onward skip downgrades. To restore a deleted copy, click **Open SimpleScan** again.
 
-Hardware support depends on the scanner and its macOS driver. Check the saved PDF before removing originals.
+**Direct scanning (beta)** — Select Network Scanner or Connect by Network. Select a discovered scanner or enter a private IPv4 address, .local hostname or full service URL. Auto tries eSCL first and then WSD. Choose WSD explicitly to skip AirScan. Discovery depends on the device and network. If WSD discovery fails, use the scanner’s full WS-Scan service URL. Use only trusted local networks, as some devices send scans over plain HTTP. Native macOS drivers remain available for USB and other scanners.
+
+Scan once, check the preview, then choose Add Page. Crop changes the PDF crop box and does not redact underlying content. Rescan returns to scan setup. Discard removes the preview but leaves the original in Pictures/SimpleScan. Add PDF or Image is available only in Review. Direct mode requests one image at a time, preferring a flatbed. Auto Rotate estimates text orientation locally. Hardware support varies. Check the saved PDF before removing originals.
 
 ## Settings shortcuts
 
@@ -37,7 +43,7 @@ In **Settings → Presets**, assign a default to each printer. A named assignmen
 
 ## Settings
 
-Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves the last successful submission separately for each printer. My Printers lets you choose a preferred queue without changing the Mac’s default.
+Open SimplePrint or press **⌘,** from a print job. General controls the virtual printer, login and defaults. Remember print settings saves the last successful submission separately for each printer. General lets you choose a preferred queue without changing the Mac’s default.
 
 Add Printer discovers Bonjour IPP printers and USB devices that macOS exposes through CUPS. Allow local network access when requested. Select a trusted network printer or enter its IP address or full IPP URL. Confirm to install a system-wide IPP Everywhere queue. A bare address uses /ipp/print. USB setup lets you choose among matching installed drivers. SimplePrint checks the driver and the USB connection again before installation. Drivers shows the model and driver information reported by existing queues. Diagnostics checks the local receiver and pending job counts. Updates checks the public GitHub release feed on demand. Daily checks are opt-in and run only while SimplePrint is open.
 
@@ -82,7 +88,7 @@ Press **⌘P**, select **SimplePrint**, leave all pages and one copy selected, t
 
 | Control | What it does |
 | --- | --- |
-| Destination | Lists installed queues with their configured names and reported status. Refresh to check again. Offline, paused and rejecting queues are disabled. |
+| Destination | Lists installed queues with their configured names and reported status. Refresh to check again. Offline queues can be selected but cannot print. |
 | Pages | All, odd, even or a custom range such as 1–3, 5. Numbers refer to the incoming PDF. |
 | Copies | Type 1–99 or use the minus and plus buttons. |
 | Layout and color | Portrait or landscape, color or black and white. |

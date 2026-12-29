@@ -216,6 +216,13 @@ if CommandLine.arguments.contains("--test") {
     checkTest(!Printer(id:"offline",options:["printer-state-reasons":"offline-report"],standard:false).available)
     checkTest(!Printer(id:"paused",options:["printer-state":"5"],standard:false).available)
     checkTest(usb.available)
+    let attributes = ["printer-make-and-model":"Office","printer-serial-number":"XY1098","color-supported":"false","sides-supported":"one-sided","marker-levels":"-1,12,104","marker-names":"K,C,M"]
+    let black = Printer(id:"mono",options:attributes.merging(["device-uri":"usb://mono"]){$1},standard:false)
+    let networkQueue = Printer(id:"lan",options:attributes.merging(["device-uri":"ipp://printer.local"]){$1},standard:false)
+    checkTest(black.routes([black,networkQueue]).count == 2 && usb.routes([usb,lan]).count == 1)
+    checkTest(black.levels.map(\.value) == [nil,12,nil] && black.low)
+    let constrained = black.supported(PrintStyle(Format(),duplex:true))
+    checkTest(constrained.mono && !constrained.duplex)
     var plan = Format()
     plan.edits.move(1,to:0,count:2)
     checkTest(plan.selection(doc) == [1,0])

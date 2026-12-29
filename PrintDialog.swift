@@ -70,7 +70,21 @@ struct Preview: NSViewRepresentable {
 }
 struct Destination: View {
     @Binding var name:String
-    var readiness:(Bool)->Void = { _ in }
+    var selection:(Printer?)->Void
+    private var grouped:[Printer] {
+        devices.filter { p in
+            let group = p.routes(devices)
+            if group.count == 1 { return true }
+            if group.contains(where:{$0.id == name}) { return p.id == name }
+            let saved = UserDefaults.standard.string(forKey:"route."+(p.physicalKey ?? ""))
+            return p.id == (group.first(where:{$0.id == saved}) ?? group[0]).id
+        }
+    }
+    private func choose(_ p:Printer) {
+        name = p.id
+        selection(p)
+        if let key = p.physicalKey { UserDefaults.standard.set(p.id,forKey:"route."+key) }
+    }
     @State var showing = false
     @State var devices = [Printer]()
     @State var loaded = false
@@ -93,9 +107,7 @@ struct Destination: View {
                             if !p.connection.isEmpty { LabeledContent("Connection",value:p.connection) }
                             LabeledContent("Queue",value:p.id)
                             Divider()
-                            Text("Ink and toner").fontWeight(.medium)
-                            Text(p.supplies.isEmpty ? "Levels unavailable for this printer." : p.supplies)
-                                .fixedSize(horizontal:false,vertical:true)
+                            SupplyView(p:p)
                         }.padding(18).frame(width:320)
                     }
                 }
@@ -130,10 +142,9 @@ struct Destination: View {
                     if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
                     ScrollView {
                         VStack(spacing:2) {
-                            ForEach(devices) { p in
+                            ForEach(grouped) { p in
                                 Button {
-                                    name = p.id
-                                    readiness(p.available)
+                                    choose(p)
                                     showing = false
                                 } label: {
                                     HStack(spacing:12) {
@@ -147,11 +158,18 @@ struct Destination: View {
                                         Spacer()
                                         if name == p.id { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
                                     }.padding(9).contentShape(Rectangle())
-                                }.buttonStyle(.plain).disabled(!p.available || refreshing)
+                                }.buttonStyle(.plain).disabled(refreshing)
                             }
                         }
-                    }.frame(height:min(320,CGFloat(devices.count)*66))
+                    }.frame(height:min(320,CGFloat(grouped.count)*66))
                 }.padding(18).frame(width:340)
+            }
+            if let p = devices.first(where:{$0.id == name}), p.routes(devices).count > 1 {
+                Picker("Connection",selection:Binding(get:{name},set:{ id in
+                    if let option = devices.first(where:{$0.id == id}) { choose(option) }
+                })) {
+                    ForEach(p.routes(devices)) { option in Text(option.route).tag(option.id) }
+                }.pickerStyle(.segmented)
             }
             if loaded && devices.isEmpty {
                 Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
@@ -179,7 +197,7 @@ struct Destination: View {
         DispatchQueue.global().async {
             let found = printers()
             DispatchQueue.main.async {
-                readiness(found.contains { $0.id == name && $0.available })
+                selection(found.first { $0.id == name })
                 devices = found
                 loaded = true
                 refreshing = false
@@ -352,7 +370,7 @@ struct Job: View {
             }.padding(.horizontal,14).padding(.vertical,9).glassPanel(18)
             Group {
                 if let result {
-                    Preview(doc:result).saturation(format.mono ? 0 : 1)
+                    Preview(doc:result).saturation(format.mono || monoOnly ? 0 : 1)
                         .opacity(rendered == layout ? 1 : 0.55)
                         .overlay { if rendered != layout { ProgressView().controlSize(.small) } }
                 } else if rendered != layout {
@@ -461,7 +479,10 @@ struct Job: View {
     @State var format = Format.preferred()
     @State var quantity = "1"
     var copies:Int { guard let n = Int(quantity), (1...99).contains(n) else { return 0 }; return n }
-    @State var ready = false
+    @State private var selected:Printer?
+    private var ready:Bool { selected?.id == name && selected?.available == true }
+    private var monoOnly:Bool { selected?.monoOnly == true }
+    private var simplexOnly:Bool { selected?.simplexOnly == true }
     @State var rendered:Format?
     @State var output:Data?
     var layout:Format { var value = format; value.mono = false; return value }
@@ -489,7 +510,7 @@ struct Job: View {
                 }
                 ScrollView {
                     VStack(alignment:.leading,spacing:10) {
-                        Destination(name:$name,readiness:{ ready = $0 })
+                        Destination(name:$name,selection:{ selected = $0 })
                         Picker("Pages",selection:$format.parity) {
                             Text("All (\(source.pageCount))").tag(0)
                             Text("Odd pages").tag(1)
@@ -516,8 +537,8 @@ struct Job: View {
                         if copies == 0 { Text("Enter 1 to 99 copies.").foregroundStyle(.red) }
                         Divider()
                         ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
-                        ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 }))
-                        ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided)
+                        if !monoOnly { ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 })) }
+                        if !simplexOnly { ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided) }
                         HStack {
                             Text("Save ink")
                             Spacer()
@@ -548,7 +569,7 @@ struct Job: View {
                 HStack {
                     let count = format.selection(source).count
                     let total = count * copies
-                    let sheets = format.sheets(count,copies:copies,duplex:twoSided)
+                    let sheets = format.sheets(count,copies:copies,duplex:twoSided && !simplexOnly)
                     VStack(alignment:.leading,spacing:2) {
                         Text("\(sheets) \(sheets == 1 ? "sheet" : "sheets")")
                         Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
@@ -562,6 +583,8 @@ struct Job: View {
                     Button(busy ? "Sending…" : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
+                        .overlay { if selected?.offline == true { Color.clear.contentShape(Rectangle()).help("Printer is offline") } }
+                        .help(selected?.offline == true ? "Printer is offline" : "Print")
                 }.controlSize(.regular)
                 }.padding(18).frame(width:364).glassPanel().disabled(busy)
                 }.padding(14).background(Color(nsColor:.windowBackgroundColor))
@@ -599,7 +622,7 @@ struct Job: View {
     }
     private var advanced:some View {
         VStack(alignment:.leading,spacing:12) {
-            if twoSided {
+            if twoSided && !simplexOnly {
             Picker("Flip on",selection:$flip) {
                 Text(format.landscape ? "Auto (short edge)" : "Auto (long edge)").tag(FlipEdge.automatic)
                 Text("Long edge").tag(FlipEdge.long)
@@ -645,7 +668,7 @@ struct Job: View {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "SimplePrint.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let gray = format.mono
+        let gray = format.mono || monoOnly
         busy = true
         error = ""
         DispatchQueue.global(qos:.userInitiated).async {
@@ -661,7 +684,7 @@ struct Job: View {
     func submit(quick:PrintStyle? = nil) {
         guard !busy, !scanning, ready, copies > 0, rendered == layout, let existing = output, !name.isEmpty, name.lowercased() != "simpleprint" else { return }
         let queue = name
-        let chosen = quick ?? style
+        let chosen = selected?.supported(quick ?? style) ?? style
         guard chosen.valid else { return }
         let format = chosen.applying(to:self.format)
         let duplex = (FlipEdge(rawValue:chosen.edge) ?? .automatic).sides(twoSided:chosen.duplex,landscape:chosen.landscape)

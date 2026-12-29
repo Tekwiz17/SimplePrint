@@ -208,7 +208,11 @@ struct SettingsPane:View {
             })).toggleStyle(.switch)
             }
             Section("Print defaults") {
-                Destination(name:$name)
+                Picker("Preferred printer",selection:$name) {
+                    Text("None").tag("")
+                    if !name.isEmpty && !list.contains(where:{$0.id == name}) { Text(name+" (Unavailable)").tag(name) }
+                    ForEach(list) { p in Text(p.name+" · "+p.route+(p.offline ? " (Offline)" : "")).tag(p.id) }
+                }
             Picker("Default color",selection:$mono) {
                 Text("Black & white").tag(true)
                 Text("Color").tag(false)
@@ -241,16 +245,7 @@ struct SettingsPane:View {
         }
         ForEach(list) { p in
             Section {
-                HStack(spacing:12) {
-                    if let icon = p.icon { Image(nsImage:icon).resizable().scaledToFit().frame(width:48,height:48) }
-                    else { Image(systemName:"printer.fill").font(.title).foregroundStyle(.secondary).frame(width:48) }
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(p.name).font(.headline)
-                        Text([p.connection,p.status].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if p.id == name { Text("Preferred").foregroundStyle(Color.accentColor) }
-                }
+                DisclosureGroup {
                 LabeledContent("Queue",value:p.id)
                 LabeledContent("Model / driver",value:p.options["printer-make-and-model"] ?? "Unavailable")
                 DisclosureGroup("Connection details") {
@@ -271,11 +266,8 @@ struct SettingsPane:View {
                         Button("Check Connection") { connection = p }
                     }
                     if let jobs = count[p.id] { LabeledContent("Queued jobs",value:String(jobs)) }
-                    LabeledContent("Ink and toner",value:p.supplies.isEmpty ? "Not reported" : p.supplies)
-                    if name != p.id {
-                        Button("Use as SimplePrint destination") { name = p.id }.disabled(!p.available)
-                    } else { Button("Clear preferred destination") { name = "" } }
-                
+                        SupplyView(p:p)
+                    } label: { PrinterHeading(p:p) }
             }
         }
         Button("Open Printers & Scanners",action:systemPrinters)

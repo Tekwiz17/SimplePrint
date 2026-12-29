@@ -1,0 +1,249 @@
+import SwiftUI
+import Quartz
+import ImageCaptureCore
+import UniformTypeIdentifiers
+import ImageIO
+
+struct Sheet: Identifiable {
+    let id = UUID()
+    let page: PDFPage
+    var angle = 0
+    func output() -> PDFPage {
+        let result = page.copy() as! PDFPage
+        result.rotation = (page.rotation + angle) % 360
+        return result
+    }
+    static func read(_ url: URL) throws -> [Sheet] {
+        if let doc = PDFDocument(url:url), !doc.isLocked, doc.pageCount > 0 {
+            return try (0..<doc.pageCount).map {
+                guard let p = doc.page(at:$0) else { throw CocoaError(.fileReadCorruptFile) }
+                return Sheet(page:p.copy() as! PDFPage)
+            }
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL,nil),
+              CGImageSourceGetCount(source) > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        return try (0..<CGImageSourceGetCount(source)).map { i in
+            let props = CGImageSourceCopyPropertiesAtIndex(source,i,nil) as? [CFString:Any]
+            let dpi = (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
+            let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:max(props?[kCGImagePropertyPixelWidth] as? Int ?? 8192,props?[kCGImagePropertyPixelHeight] as? Int ?? 8192)]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source,i,options as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+            let size = NSSize(width:Double(image.width)*72/max(1,dpi),height:Double(image.height)*72/max(1,dpi))
+            guard let page = PDFPage(image:NSImage(cgImage:image,size:size)) else { throw CocoaError(.fileReadCorruptFile) }
+            return Sheet(page:page)
+        }
+    }
+    static func pdf(_ pages:[Sheet]) throws -> Data {
+        let doc = PDFDocument()
+        for item in pages { doc.insert(item.output(),at:doc.pageCount) }
+        guard !pages.isEmpty, let data = doc.dataRepresentation() else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
+}
+
+final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScannerDeviceViewDelegate {
+    let browser = ICDeviceBrowser()
+    let folder = URL.picturesDirectory.appendingPathComponent("SimpleScan",isDirectory:true)
+    @Published var devices = [ICScannerDevice]()
+    @Published var device: ICScannerDevice?
+    @Published var pages = [Sheet]()
+    @Published var selection: UUID?
+    @Published var warning: String?
+    @Published var scanning = true
+    @Published var dirty = false
+    var index:Int? { pages.firstIndex { $0.id == selection } }
+    func start() {
+        guard browser.delegate == nil else { return }
+        do { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
+        catch { warning = error.localizedDescription; return }
+        browser.delegate = self
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(rawValue:ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.shared.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue)!
+        browser.start()
+    }
+    func deviceBrowser(_ browser:ICDeviceBrowser,didAdd newDevice:ICDevice,moreComing:Bool) {
+        guard let scanner = newDevice as? ICScannerDevice, !devices.contains(scanner) else { return }
+        devices.append(scanner)
+        if device == nil { device = scanner }
+    }
+    func deviceBrowser(_ browser:ICDeviceBrowser,didRemove old:ICDevice,moreGoing:Bool) {
+        devices.removeAll { $0 === old }
+        if device === old { device = devices.first }
+    }
+    func scannerDeviceView(_ view:IKScannerDeviceView!,didScanTo url:URL!,fileData data:Data!,error:Error!) {
+        if let error { warning = error.localizedDescription; return }
+        guard let url else { warning = "No file received. Check Pictures/SimpleScan."; return }
+        add([url])
+    }
+    func scannerDeviceView(_ view:IKScannerDeviceView!,didEncounterError error:Error!) {
+        warning = error?.localizedDescription
+    }
+    func add(_ urls:[URL]) {
+        for url in urls {
+            do {
+                let batch = try Sheet.read(url)
+                pages += batch
+                selection = batch.first?.id
+                dirty = true
+            } catch { warning = "Couldn’t open " + url.lastPathComponent + ". Try an unlocked PDF or image." }
+        }
+    }
+    func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf,.jpeg,.png,.tiff,.heic]
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { add(panel.urls); if !pages.isEmpty { scanning = false } }
+    }
+    func save() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "Scan.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try Sheet.pdf(pages).write(to:url,options:.atomic); dirty = false }
+        catch { warning = error.localizedDescription }
+    }
+}
+
+struct Capture: NSViewRepresentable {
+    let studio:Studio
+    let device:ICScannerDevice
+    func makeNSView(context:Context) -> IKScannerDeviceView {
+        let view = IKScannerDeviceView(frame:NSRect(x:0,y:0,width:760,height:560))
+        view.delegate = studio
+        view.hasDisplayModeAdvanced = true
+        view.displaysDownloadsDirectoryControl = false
+        view.displaysPostProcessApplicationControl = false
+        view.downloadsDirectory = studio.folder
+        view.documentName = "Scan"
+        view.transferMode = .fileBased
+        view.scannerDevice = device
+        return view
+    }
+    func updateNSView(_ view:IKScannerDeviceView,context:Context) {
+        if view.scannerDevice !== device { view.scannerDevice = device }
+    }
+    static func dismantleNSView(_ view:IKScannerDeviceView,coordinator:()) {
+        view.scannerDevice = nil
+        view.delegate = nil
+    }
+}
+
+struct Review: NSViewRepresentable {
+    let sheet:Sheet
+    func makeNSView(context:Context) -> PDFView {
+        let view = PDFView()
+        let doc = PDFDocument()
+        doc.insert(sheet.output(),at:0)
+        view.document = doc
+        view.autoScales = true
+        return view
+    }
+    func updateNSView(_ view:PDFView,context:Context) {}
+}
+
+struct Workspace: View {
+    @ObservedObject var model:Studio
+    var body:some View {
+        NavigationSplitView {
+            List(selection:$model.selection) {
+                ForEach(Array(model.pages.enumerated()),id:\.element.id) { i,item in
+                    HStack(spacing:12) {
+                        Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
+                            .resizable().scaledToFit().frame(width:54,height:66).shadow(radius:1)
+                        Text("Page \(i+1)").monospacedDigit()
+                    }.padding(.vertical,4).tag(item.id)
+                }.onMove { from,to in model.pages.move(fromOffsets:from,toOffset:to); model.dirty = true }
+            }.onChange(of:model.selection) { _,id in if id != nil && NSApp.currentEvent?.type == .leftMouseDown { model.scanning = false } }
+            .safeAreaInset(edge:.bottom) {
+                Button("Add Files…",systemImage:"plus",action:model.choose).padding()
+            }.navigationSplitViewColumnWidth(min:168,ideal:190,max:280)
+        } detail: {
+            VStack(spacing:0) {
+                if model.scanning {
+                    if let device = model.device {
+                        Menu(device.name ?? "Scanner") {
+                            ForEach(model.devices,id:\.self) { scanner in
+                                Button(scanner.name ?? "Scanner") { model.device = scanner }
+                            }
+                        }.fixedSize().padding(10)
+                        Capture(studio:model,device:device)
+                    } else {
+                        ContentUnavailableView("Looking for scanners",systemImage:"scanner",description:Text("Connect by USB or join the scanner’s Wi-Fi network. You can also add files from your Mac."))
+                    }
+                } else if let i = model.index {
+                    Review(sheet:model.pages[i]).id("\(model.pages[i].id)-\(model.pages[i].angle)")
+                } else {
+                    ContentUnavailableView("Select a page",systemImage:"doc")
+                }
+                Divider()
+                HStack {
+                    if let i = model.index {
+                        Button("Rotate",systemImage:"rotate.right") {
+                            model.pages[i].angle = (model.pages[i].angle+90)%360
+                            model.dirty = true
+                            model.scanning = false
+                        }
+                        Button("Remove",systemImage:"minus.circle") {
+                            model.pages.remove(at:i)
+                            model.selection = model.pages.isEmpty ? nil : model.pages[min(i,model.pages.count-1)].id
+                            model.dirty = !model.pages.isEmpty
+                            if model.pages.isEmpty { model.scanning = true }
+                        }
+                    }
+                    Spacer()
+                    Text(model.pages.count == 1 ? "1 page" : "\(model.pages.count) pages").foregroundStyle(.secondary)
+                    Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(model.pages.isEmpty)
+                }.padding(14).background(.bar)
+            }
+            .toolbar {
+                Picker("View",selection:$model.scanning) {
+                    Text("Scan").tag(true)
+                    Text("Review").tag(false)
+                }.pickerStyle(.segmented).fixedSize()
+                Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }
+            }
+        }.frame(minWidth:1000,minHeight:670)
+        .onAppear { model.start() }
+        .alert("SimpleScan",isPresented:Binding(get:{model.warning != nil},set:{if !$0 { model.warning = nil }})) {
+            Button("OK") { model.warning = nil }
+        } message: { Text(model.warning ?? "") }
+    }
+}
+
+final class AppDelegate:NSObject,NSApplicationDelegate {
+    let studio = Studio()
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        guard studio.dirty else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Save your PDF before quitting?"
+        alert.informativeText = "Scans stay in Pictures/SimpleScan. Unsaved page edits will be lost."
+        alert.addButton(withTitle:"Save PDF…")
+        alert.addButton(withTitle:"Cancel")
+        alert.addButton(withTitle:"Discard Edits")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: studio.save(); return studio.dirty ? .terminateCancel : .terminateNow
+        case .alertThirdButtonReturn: return .terminateNow
+        default: return .terminateCancel
+        }
+    }
+}
+
+@main struct SimpleScan:App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    init() {
+        if CommandLine.arguments.contains("--test") {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
+            let a = Sheet(page:PDFPage(),angle:90)
+            let b = Sheet(page:PDFPage(),angle:180)
+            try! Sheet.pdf([b,a]).write(to:file)
+            let pages = try! Sheet.read(file)
+            try! FileManager.default.removeItem(at:file)
+            precondition(pages.count == 2 && pages[0].page.rotation == 180 && pages[1].page.rotation == 90)
+            exit(0)
+        }
+    }
+    var body:some Scene {
+        Window("SimpleScan",id:"scan") { Workspace(model:delegate.studio) }
+    }
+}

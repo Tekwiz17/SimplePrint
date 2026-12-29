@@ -4,6 +4,15 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 [Download the latest Mac app](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip) · [Releases](https://github.com/Tekwiz17/SimplePrint/releases)
 
+## SimpleScan (optional beta)
+
+1. [Download SimpleScan.zip](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimpleScan.zip), unzip it and move SimpleScan to Applications. It runs independently and uses the same ad-hoc signing as SimplePrint.
+2. Connect a scanner recognized by macOS over USB or the local network. Open **Scan**, choose the device and use its detailed controls for resolution and scan area where available.
+3. Originals stay in **Pictures/SimpleScan**. Use the folder button to find them. **Add Files** accepts PDFs and images even without a scanner.
+4. In **Review**, drag pages into order, rotate or remove pages, then choose **Save PDF** (⌘S). Removing a page leaves the original file intact.
+
+Hardware support depends on the scanner and its macOS driver. Check the saved PDF before removing originals.
+
 ## Page layout
 
 In **Advanced → Sheet margins**, choose a uniform inset or adjust each edge from 0 to 2 inches. Insets apply around the full sheet before pages are arranged. The source PDF keeps its own whitespace. Margins are saved in presets. Older presets use zero added margin.

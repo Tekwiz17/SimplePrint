@@ -40,7 +40,7 @@ struct Sheet: Identifiable {
     static func pdf(_ pages:[Sheet],searchable:Bool = false) throws -> Data {
         let doc = PDFDocument()
         for item in pages { doc.insert(item.output(),at:doc.pageCount) }
-        guard !pages.isEmpty, let data = doc.dataRepresentation(options:searchable ? [.saveTextFromOCROption:true] : [:]) else { throw CocoaError(.fileWriteUnknown) }
+        guard !pages.isEmpty, let data = doc.dataRepresentation(options:searchable ? [PDFDocumentWriteOption.saveTextFromOCROption:true] : [:]) else { throw CocoaError(.fileWriteUnknown) }
         return data
     }
 }

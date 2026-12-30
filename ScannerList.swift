@@ -111,3 +111,39 @@ struct ScannerChoice:Identifiable {
         return output
     }
 }
+
+extension Printer {
+    var setupKey:String { "configured."+id+"."+modelKey+"."+connection }
+    var wasSetUp:Bool { UserDefaults.standard.string(forKey:setupKey)?.isEmpty == false }
+    func markSetup(_ id:String) {
+        if !id.isEmpty { UserDefaults.standard.set(id,forKey:setupKey) }
+    }
+}
+
+extension ScannerChoice {
+    static func pairs(_ queues:[Printer]) -> [[Printer]] {
+        let prefs = UserDefaults.standard.persistentDomain(forName:"com.tekwiz17.SimplePrint") ?? [:]
+        return queues.compactMap { p in
+            guard p.connection == "Network", let record = prefs["mergedRoute."+p.id] as? [String:String],
+                  record["model"] == p.modelKey,
+                  let usb = queues.first(where:{$0.id == record["id"] && $0.connection == "USB" && $0.modelKey == p.modelKey}) else { return nil }
+            return [p,usb]
+        }
+    }
+    func matchesQueue(_ p:Printer) -> Bool {
+        if UserDefaults.standard.string(forKey:p.setupKey) == id { return true }
+        let host:String?
+        switch route {
+        case .native(let device):
+            let usb = String(describing:device.transportType).lowercased().contains("usb")
+            return usb == (p.connection == "USB") && Studio.matches(p,title)
+        case .direct(let profile): host = profile.link.url.host
+        case .vendor(let device): host = device.host
+        }
+        guard p.connection == "Network" else { return false }
+        if let address = URL(string:p.address)?.host, ScanLink.local(address), let host, !host.isEmpty {
+            return address == host || (p.name == title && detail.hasPrefix("SimplePrint"))
+        }
+        return Studio.matches(p,title)
+    }
+}

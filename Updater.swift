@@ -9,6 +9,7 @@ struct ReleaseInfo:Decodable {
         let digest:String?
         let browser_download_url:String
     }
+    let body:String?
     let tag_name:String
     let draft:Bool
     let prerelease:Bool
@@ -74,7 +75,7 @@ enum PackageCheck {
         let data = try Data(contentsOf:URL(fileURLWithPath:path))
         let url = ReleaseInfo.base+"/download/v"+version+"/SimplePrint.zip"
         let asset = ReleaseInfo.Asset(name:"SimplePrint.zip",size:data.count,digest:digest(data),browser_download_url:url)
-        let release = ReleaseInfo(tag_name:"v"+version,draft:false,prerelease:false,assets:[asset])
+        let release = ReleaseInfo(body:nil,tag_name:"v"+version,draft:false,prerelease:false,assets:[asset])
         let good = try release.archive()
         precondition((try? extract(Data(),asset:good,version:version,in:root)) == nil)
         let staged = try extract(data,asset:good,version:version,in:root)
@@ -224,8 +225,12 @@ struct UpdatesPane:View {
             }
             if !center.message.isEmpty { Text(center.message).textSelection(.enabled) }
             if let release = center.release, !center.busy {
+                if let notes = release.body, !notes.isEmpty {
+                    Text("What’s new in "+release.version).font(.headline)
+                    ScrollView { Text(notes).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(maxHeight:154)
+                }
                 HStack {
-                    Link("Release notes",destination:URL(string:ReleaseInfo.base+"/tag/"+release.tag_name)!)
+                    Link("View on GitHub",destination:URL(string:ReleaseInfo.base+"/tag/"+release.tag_name)!)
                     Spacer()
                     Button("Install & Restart…") { confirm = true }.buttonStyle(.borderedProminent)
                 }
@@ -239,7 +244,10 @@ struct UpdatesPane:View {
             Text("Checks GitHub while SimplePrint is running. Downloads and restarts require confirmation.")
         }
         Section {
-            Link("GitHub Releases",destination:URL(string:ReleaseInfo.base)!)
+            DisclosureGroup("Installed release · "+center.version) {
+                Text("Choose USB or network for merged scanners, check both apps for updates, find document edges and export searchable PDFs.")
+                Link("View on GitHub",destination:URL(string:ReleaseInfo.base+"/tag/v"+center.version)!)
+            }
             LabeledContent("SimpleScan",value:scanVersion)
             LabeledContent("Virtual printer",value:queueStatus)
         }.task {

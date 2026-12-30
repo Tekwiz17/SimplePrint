@@ -24,6 +24,7 @@ struct ScanDesk:View {
         choices.map(\.id).joined(separator:"|")+String(automatic)+String(checking)+String(paused)+String(manual)+String(connected)+String(direct.busy)
     }
     private func choose(_ item:ScannerChoice) {
+        if case .native = item.route { for p in model.queues where item.matchesQueue(p) { p.markSetup(item.id) } }
         paused = true
         direct.message = ""
         switch item.route {
@@ -108,17 +109,51 @@ struct ScanDesk:View {
             choose(match)
         }
         .onChange(of:model.device == nil) { _,gone in if gone { paused = true } }
+        .onChange(of:direct.connected) { _,ready in
+            if ready, let choice = choices.first(where:{$0.id == saved}) {
+                for p in model.queues where choice.matchesQueue(p) { p.markSetup(choice.id) }
+            }
+        }
         .onChange(of:automatic) { _,on in if on { paused = false } }
     }
 
+    private func setupPrinter(_ printer:Printer) {
+        target = printer
+        let host = URL(string:printer.address)?.host ?? ""
+        direct.address = ScanLink.local(host) ? host : ""
+        direct.method = "Auto"
+        manual = true
+    }
+    private func pairRow(_ pair:[Printer]) -> some View {
+        HStack {
+            PrinterArt(printer:pair.first)
+            VStack(alignment:.leading) {
+                Text(pair[0].name).fontWeight(.medium).lineLimit(1)
+                HStack {
+                    ForEach(pair) { p in
+                        let choice = choices.first { $0.matchesQueue(p) }
+                        Button(p.connection) {
+                            if let choice { choose(choice) } else { setupPrinter(p) }
+                        }.help(choice == nil ? "Set up "+p.connection : "Connect via "+p.connection)
+                    }
+                }
+            }
+            Spacer()
+        }.padding(10).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12))
+    }
     @ViewBuilder private var setup:some View {
-        let options = choices
-        Text(direct.busy ? "Connecting…" : !options.isEmpty || !model.queues.isEmpty ? "Choose a scanner" : checking ? "Finding scanners…" : "No scanners found")
+        let pairs = ScannerChoice.pairs(model.queues)
+        let paired = pairs.flatMap { $0 }
+        let options = choices.filter { option in !paired.contains(where:option.matchesQueue) }
+        let remaining = model.queues.filter { p in
+            !paired.contains(where:{$0.id == p.id}) && !choices.contains(where:{$0.matchesQueue(p)}) && !p.wasSetUp
+        }
+        Text(direct.busy ? "Connecting…" : !options.isEmpty || !pairs.isEmpty || !remaining.isEmpty ? "Choose a scanner" : checking ? "Finding scanners…" : "No scanners found")
             .font(.system(size:23,weight:.semibold,design:.rounded))
         if direct.busy {
             HStack { ProgressView().controlSize(.small); Text(direct.message); Spacer(); Button("Cancel") { direct.cancel() } }
         } else {
-            if options.isEmpty && model.queues.isEmpty {
+            if options.isEmpty && pairs.isEmpty && remaining.isEmpty {
                 if model.networkBlocked {
                     Text("Allow SimpleScan to find devices on your local network.").foregroundStyle(.secondary)
                     Button("Open Local Network Settings…") { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!) }
@@ -128,6 +163,7 @@ struct ScanDesk:View {
             } else {
                 ScrollView {
                     VStack(spacing:4) {
+                        ForEach(pairs.indices,id:\.self) { index in pairRow(pairs[index]) }
                         ForEach(options) { item in
                             Button { choose(item) } label: {
                                 HStack(spacing:12) {
@@ -141,15 +177,11 @@ struct ScanDesk:View {
                                 }.padding(10).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
                             }.buttonStyle(.plain).help("Connect to "+item.title)
                         }
-                        if !model.queues.isEmpty {
+                        if !remaining.isEmpty {
                             Text("Set up from SimplePrint").font(.subheadline.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
-                            ForEach(model.queues) { printer in
+                            ForEach(remaining) { printer in
                                 Button {
-                                    target = printer
-                                    let host = URL(string:printer.address)?.host ?? ""
-                                    direct.address = ScanLink.local(host) ? host : ""
-                                    direct.method = "Auto"
-                                    manual = true
+                                    setupPrinter(printer)
                                 } label: {
                                     HStack(spacing:10) {
                                         PrinterArt(printer:printer)
@@ -164,7 +196,7 @@ struct ScanDesk:View {
                             }
                         }
                     }
-                }.frame(height:min(255,CGFloat(options.count+model.queues.count)*74+48))
+                }.frame(height:min(255,CGFloat(options.count+remaining.count+pairs.count)*74+48))
             }
             if model.networkBlocked && !model.queues.isEmpty { Text("Allow Local Network access in System Settings.").font(.callout) }
             if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout).lineLimit(3) }
@@ -309,6 +341,6 @@ struct ManualScanner:View {
                 }
             }
         }.padding(24).frame(width:420).onAppear { direct.message = "" }
-        .onChange(of:direct.connected) { _,ready in if ready { dismiss() } }
+        .onChange(of:direct.connected) { _,ready in if ready { printer?.markSetup(direct.profile?.link.id ?? direct.vendor?.id ?? ""); dismiss() } }
     }
 }

@@ -7,10 +7,14 @@ struct Review: NSViewRepresentable {
         let view = PDFView()
         let doc = PDFDocument()
         doc.insert(sheet.output(),at:0)
+        view.displayMode = .singlePage
+        view.displaysPageBreaks = true
+        view.pageBreakMargins = NSEdgeInsets(top:14,left:14,bottom:14,right:14)
         view.document = doc
         view.displayBox = .cropBox
         view.backgroundColor = .clear
         view.autoScales = true
+        DispatchQueue.main.async { view.autoScales = true; view.layoutDocumentView() }
         return view
     }
     func updateNSView(_ view:PDFView,context:Context) {}

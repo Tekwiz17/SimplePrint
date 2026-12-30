@@ -129,11 +129,17 @@ Scan once, check the preview, then choose Add Page. Crop changes the PDF crop bo
 
 ## Troubleshooting
 
+### How the receiver starts
+
+Open the updated SimplePrint once while signed in. It installs the LaunchAgent for an existing SimplePrint queue. New setups reserve the socket before creating the queue. Keep the app in Applications. Reopen it after moving it to update the executable path. Turning off **Open at login** does not release the socket. Use **General → Manage → Remove SimplePrint Printer** to remove both the queue and agent.
+
+The queue still uses `socket://127.0.0.1:49371/?waiteof=false`. Before reading, the receiver checks the reverse TCP endpoint and allows only root, UID 26 or your user ID. A system restriction or very short-lived connection can prevent identification. In that case the job is dropped and CUPS may already have reported it as sent. Confirm the preview appears. Other processes under allowed accounts can still submit jobs, and CUPS may spool documents to disk.
+
 ### Print receiver unavailable
 
 Finish any open jobs before quitting duplicate copies. Open SimplePrint from Applications. If it detects old copies running from its Backups folder, select **Quit Old Copies**. This requests a normal quit. In Settings → Diagnostics, check that the receiver says **Listening** before printing again.
 
-To identify a remaining listener on your Mac, run `lsof -nP -iTCP:49371 -sTCP:LISTEN` and compare its PID with `pgrep -fl SimplePrint`. If a copy is still running from a SimplePrint backup folder, quit that copy in Activity Monitor and retry in Diagnostics. Leave unrelated processes alone. A Spotlight result by itself does not indicate a running copy.
+To identify a remaining listener on your Mac, run `lsof -nP -iTCP:49371 -sTCP:LISTEN` and compare its PID with `pgrep -fl SimplePrint`. A listener named `launchd` is normal. Check the service with `launchctl print "gui/$(id -u)/com.tekwiz17.SimplePrint"`. If a copy is still running from a SimplePrint backup folder, quit that copy in Activity Monitor and retry in Diagnostics. Leave unrelated processes alone. A Spotlight result by itself does not indicate a running copy.
 
 
 Open SimplePrint again for Settings. If the preview never opens, check that the app is running and the virtual queue is resumed. The app needs macOS support for custom PPDs. Printer status comes from CUPS and can lag a disconnected device. The selected queue’s driver determines support for color, quality, collation and duplex. Check the real printer queue for delivery.

@@ -1,5 +1,6 @@
 #include "../Receiver.c"
 #include <assert.h>
+#include <sys/wait.h>
 int main(void) {
     assert(allowed(0) && allowed(26) && allowed(getuid()));
     assert(!allowed(60001) && !sp_authorized(-1));
@@ -29,6 +30,24 @@ int main(void) {
     assert(sender>=0 && recipient>=0 && sp_transfer(sender,job)==0);
     int transferred=sp_transfer(recipient,-1);
     assert(transferred>=0 && sp_authorized(transferred));
+    // Exercise the kernel ownership path using different real accounts.
+    if (getenv("GITHUB_ACTIONS")) {
+        alarm(45);
+        const char *accounts[]={"nobody","_lp","root"};
+        for (int i=0;i<3;i++) {
+            pid_t child=fork();
+            assert(child>=0);
+            if (!child) {
+                execl("/usr/bin/sudo","sudo","-n","-u",accounts[i],"/usr/bin/nc","-w","3","127.0.0.1","49371",NULL);
+                _exit(2);
+            }
+            int peerfd=accept(server,NULL,NULL);
+            assert(peerfd>=0);
+            assert(sp_authorized(peerfd)==(i!=0));
+            close(peerfd);
+            waitpid(child,NULL,0);
+        }
+    }
     close(transferred);close(ui);close(sender);close(recipient);close(job);close(client);close(server);
     puts("Receiver tests passed");
 }

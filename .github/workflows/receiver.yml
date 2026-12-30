@@ -24,6 +24,7 @@ jobs:
       - run: swiftc -typecheck -import-objc-header Receiver.h -swift-version 5 -target arm64-apple-macos14.0 main.swift ScanHelper.swift Presets.swift Updater.swift QueuePanel.swift Connections.swift Drivers.swift VendorInstaller.swift DeviceOptions.swift Settings.swift CustomDrivers.swift PrinterWizard.swift PrinterManager.swift PrinterDetails.swift PrintEngine.swift PrintDialog.swift Surfaces.swift PrinterQueues.swift
         if: always()
       - run: bash build.sh
+      - run: python3 tests/activation.py
       - if: always() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}

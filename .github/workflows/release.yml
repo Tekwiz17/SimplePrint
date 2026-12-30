@@ -56,31 +56,7 @@ jobs:
           digest = hashlib.sha256(pathlib.Path("SimplePrint.zip").read_bytes()).hexdigest()
           text = path.read_text()
           for field, value in [("version", os.environ["VERSION"]), ("sha256", digest)]:
-              text, count = re.subn(f'^  {field} "[^"]+"
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="v$VERSION"
-          git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip ScannerSources.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Verifiable GitHub build provenance and a checksum-pinned Homebrew cask. SimplePrint.zip is the only installation download. ScannerSources.zip includes source for SANE and libjpeg-turbo. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
-      - name: Pin the tap to the published ZIP
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$(gh release view "v$VERSION" --json assets --jq '.assets[] | select(.name=="SimplePrint.zip") | .digest')" = "sha256:$(shasum -a 256 SimplePrint.zip | cut -d' ' -f1)"
-          git add Casks/simpleprint.rb
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Pin Homebrew cask to v$VERSION [skip ci]"
-          gh auth setup-git
-          git push origin HEAD:main
-      - name: Report build result
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ job.status }}
-        run: |
-          if [ "$RESULT" != success ]; then RESULT=failure; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="SimplePrint v$VERSION"
-, f'  {field} "{value}"', text, flags=re.M)
+              text, count = re.subn(f'^  {field} "[^"]+"$', f'  {field} "{value}"', text, flags=re.M)
               assert count == 1
           path.write_text(text)
           PY
@@ -91,7 +67,16 @@ jobs:
         run: |
           tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip ScannerSources.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Update status, merged printer defaults, edge detection and optional searchable PDF export. SimplePrint.zip is the only installation download. ScannerSources.zip includes source for SANE and libjpeg-turbo. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip ScannerSources.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Verifiable GitHub build provenance and a checksum-pinned Homebrew cask. SimplePrint.zip is the only installation download. ScannerSources.zip includes source for SANE and libjpeg-turbo. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+      - name: Pin the tap to the published ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq '.assets[] | select(.name=="SimplePrint.zip") | .digest')" = "sha256:$(shasum -a 256 SimplePrint.zip | cut -d' ' -f1)"
+          git add Casks/simpleprint.rb
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Pin Homebrew cask to v$VERSION [skip ci]"
+          gh auth setup-git
+          git push origin HEAD:main
       - name: Report build result
         if: always()
         env:

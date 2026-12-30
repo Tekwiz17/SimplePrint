@@ -97,6 +97,8 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     var services:[String] { Set(advertised.values.flatMap { $0 }).sorted() }
     var networkBlocked:Bool { !denied.isEmpty }
     private func findNetworkScanners() {
+        resolver.reset()
+        resolved = [:]
         searches.forEach { $0.cancel() }
         searches.removeAll()
         advertised = [:]
@@ -109,6 +111,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
                     if case let .service(name,_,_,_) = item.endpoint { self.resolver.find(name,type:kind); return name }
                     return nil
                 })
+                self.resolved = self.resolved.filter { self.services.contains($0.key) }
             }
             search.stateUpdateHandler = { [weak self,weak search] state in
                 guard let self, let search, self.searches.contains(where:{ $0 === search }) else { return }
@@ -137,8 +140,8 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         }
     }
     func retry() {
-        guard device == nil else { return }
         browser.stop()
+        device = nil
         devices = []
         refreshQueues()
         browser.start()
@@ -154,7 +157,10 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     var index:Int? { pages.firstIndex { $0.id == selection } }
     func start() {
         guard browser.delegate == nil else { return }
-        resolver.resolved = { [weak self] label,address in self?.resolved[label] = address }
+        resolver.resolved = { [weak self] label,address in
+            guard let self, self.services.contains(label) else { return }
+            self.resolved[label] = address
+        }
         do { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
         catch { warning = error.localizedDescription; return }
         browser.delegate = self
@@ -165,11 +171,11 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     func deviceBrowser(_ browser:ICDeviceBrowser,didAdd newDevice:ICDevice,moreComing:Bool) {
         guard let scanner = newDevice as? ICScannerDevice, !devices.contains(scanner) else { return }
         devices.append(scanner)
-        if device == nil { device = scanner }
+        
     }
     func deviceBrowser(_ browser:ICDeviceBrowser,didRemove old:ICDevice,moreGoing:Bool) {
         devices.removeAll { $0 === old }
-        if device === old { device = devices.first }
+        if device === old { device = nil }
     }
     func scannerDeviceView(_ view:IKScannerDeviceView!,didScanTo url:URL!,fileData data:Data!,error:Error!) {
         if let error { warning = error.localizedDescription; return }
@@ -236,6 +242,7 @@ struct Review: NSViewRepresentable {
         let doc = PDFDocument()
         doc.insert(sheet.output(),at:0)
         view.document = doc
+        view.displayBox = .cropBox
         view.backgroundColor = .clear
         view.autoScales = true
         return view
@@ -243,40 +250,13 @@ struct Review: NSViewRepresentable {
     func updateNSView(_ view:PDFView,context:Context) {}
 }
 
-struct ScannerHelp:View {
-    @ObservedObject var model:Studio
-    var body:some View {
-        VStack(spacing:10) {
-            Text("Keep your Mac and printer on the same home network. Allow SimpleScan to access your local network.")
-            if !model.queues.isEmpty {
-                Text("Printers in SimplePrint").font(.headline)
-                ScrollView {
-                    ForEach(model.queues) { printer in
-                        HStack {
-                            Text(printer.name).lineLimit(2)
-                            Spacer()
-                            Text(printer.connection == "USB" ? "USB queue" : "Print queue").foregroundStyle(.secondary)
-                        }
-                    }
-                }.frame(height:min(84,CGFloat(model.queues.count)*26))
-            }
-            if !model.services.isEmpty {
-                Text("Scanner services on your network").font(.headline)
-                Text(model.services.joined(separator:", ")).lineLimit(3)
-                Text("Choose Connect by Network to try direct scanning.")
-            } else if !model.looking && !model.networkBlocked {
-                Text("No scanner service found. Wake the printer and check that network scanning is enabled.")
-            }
-        }.frame(maxWidth:420)
-    }
-}
-
 struct Workspace: View {
     @ObservedObject var model:Studio
     @StateObject private var direct = DirectScanner()
-    @State private var network = false
+    @StateObject private var catalog = ScannerList()
     var body:some View {
-        NavigationSplitView {
+        HStack(spacing:0) {
+            if !model.pages.isEmpty {
             List(selection:Binding<UUID?>(get:{ model.scanning ? nil : model.selection },set:{ id in
                 guard let id else { return }
                 model.selection = id
@@ -292,41 +272,20 @@ struct Workspace: View {
             }.listStyle(.sidebar).disabled(!model.pending.isEmpty || direct.busy)
             .safeAreaInset(edge:.bottom) {
                 if !model.pages.isEmpty && !model.scanning && model.pending.isEmpty { Button("Add PDF or Image…",systemImage:"plus",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.").padding(12) }
-            }.navigationSplitViewColumnWidth(min:168,ideal:190,max:280)
-        } detail: {
+            }.frame(width:176)
+            Divider()
+            }
             VStack(spacing:0) {
                 if !model.pending.isEmpty {
                     PendingView(model:model)
                 } else if model.scanning {
-                    if network {
-                        NetworkPanel(model:model,direct:direct).frame(maxWidth:.infinity,maxHeight:.infinity)
-                    } else if let device = model.device {
-                        Menu(model.label(device)) {
-                            ForEach(model.devices,id:\.self) { scanner in
-                                Button(model.label(scanner)) { model.device = scanner }
-                            }
-                        }.lineLimit(1).frame(maxWidth:320).padding(.horizontal,12).padding(.vertical,8).glassPanel(18).padding(10)
-                        Capture(studio:model,device:device)
-                    } else {
-                        ContentUnavailableView {
-                            Label(model.networkBlocked ? "Local Network access needed" : "Choose a scanner",systemImage:"scanner")
-                        } description: {
-                            ScannerHelp(model:model)
-                        } actions: {
-                            Button("Connect by Network…") { network = true }.buttonStyle(.borderedProminent)
-                            Button("Local Network Settings…") {
-                                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
-                            }
-                            Button("Search Again") { model.retry() }.disabled(model.looking)
-                            
-                        }
-                    }
+                    ScanDesk(model:model,direct:direct,catalog:catalog)
                 } else if let i = model.index {
                     Review(sheet:model.pages[i]).id("\(model.pages[i].id)-\(model.pages[i].angle)")
                 } else {
                     ContentUnavailableView("Select a page",systemImage:"doc")
                 }
-                if !model.pages.isEmpty && model.pending.isEmpty {
+                if !model.pages.isEmpty && model.pending.isEmpty && !model.scanning {
                 HStack(spacing:12) {
                     if !model.scanning, let i = model.index {
                         Button("Rotate",systemImage:"rotate.right") {
@@ -348,9 +307,7 @@ struct Workspace: View {
                 }
             }
             .toolbar {
-                if model.scanning && model.pending.isEmpty && (model.device != nil || network) {
-                    Button(network ? "macOS Scanners" : "Network Scanner") { network.toggle() }.disabled(direct.busy)
-                }
+                
                 if !model.pages.isEmpty && model.pending.isEmpty {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
@@ -359,9 +316,15 @@ struct Workspace: View {
                 }
                 Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
             }
-        }.frame(minWidth:1000,minHeight:670).background(Color(nsColor:.windowBackgroundColor))
+        }.frame(minWidth:940,minHeight:620).background(Color(nsColor:.windowBackgroundColor))
         .onAppear {
-            if !CommandLine.arguments.contains("--window-test") { model.start() }
+            if CommandLine.arguments.contains("--window-test") {
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                    let caps = "<ScannerCapabilities><PlatenInputCaps><XResolution>150</XResolution><XResolution>300</XResolution><ColorMode>RGB24</ColorMode><ColorMode>Grayscale8</ColorMode></PlatenInputCaps></ScannerCapabilities>"
+                    direct.displayName = "Office scanner"
+                    direct.profile = try! ScanProfile(ScanLink.address("192.168.1.10",wsd:false),ScanXML(Data(caps.utf8)))
+                }
+            } else { model.start() }
         }
         .alert("SimpleScan",isPresented:Binding(get:{model.warning != nil},set:{if !$0 { model.warning = nil }})) {
             Button("OK") { model.warning = nil }
@@ -422,6 +385,22 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(wireless.connection == "Network" && Studio.matches(wireless,"Epson ET 2850"))
             precondition(!Studio.matches(wireless,"Epson ET-2851") && !Studio.matches(wireless,""))
             let model = Studio()
+            let queue = Printer(id:"Office",options:["device-uri":"ipp://192.168.1.10/ipp/print"],standard:false)
+            let probes = ScanSource.sources([queue,queue,wireless],[:],saved:"",method:"Auto")
+            precondition(probes.count == 1)
+            let catalog = ScannerList()
+            let direct = DirectScanner()
+            model.queues = [queue]
+            precondition(catalog.choices(model,direct).isEmpty)
+            let xml = try! ScanXML(Data("<ScannerCapabilities><PlatenInputCaps><ColorMode>RGB24</ColorMode><XResolution>300</XResolution></PlatenInputCaps></ScannerCapabilities>".utf8))
+            let profile = try! ScanProfile(ScanLink.address("192.168.1.10",wsd:false),xml)
+            catalog.verified[probes[0]] = profile
+            precondition(catalog.choices(model,direct).map(\.id) == [profile.link.id])
+            precondition(ScannerChoice.automatic(["a"],saved:"",enabled:true) == "a")
+            precondition(ScannerChoice.automatic(["a"],saved:"",enabled:false) == nil)
+            precondition(ScannerChoice.automatic(["a","b"],saved:"",enabled:true) == nil)
+            precondition(ScannerChoice.automatic(["a","b"],saved:"b",enabled:true) == "b")
+            precondition(ScannerChoice.automatic(["a"],saved:"b",enabled:true) == nil)
             precondition(model.pages.isEmpty && model.scanning)
             model.pending = pages
             model.accept()

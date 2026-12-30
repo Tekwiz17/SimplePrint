@@ -124,13 +124,18 @@ struct SettingsPane:View {
         case .presets: PresetSettings(printers:list)
         case .printers: inventory
         case .drivers:
-            if driverStore.selected == nil && !driverStore.browsing && list.isEmpty { CustomDrivers() }
             LibraryPane(printers:list,store:driverStore)
-            if driverStore.selected == nil && !driverStore.browsing && !list.isEmpty { CustomDrivers() }
+            if driverStore.selected == nil && !driverStore.browsing { CustomDrivers() }
             
         case .add:
             Wizard(refreshID:refreshID,installedDevices:list,system:systemPrinters,findDriver:{ model in
-                if !driverStore.busy { driverStore.selected = model; driverStore.browsing = model == nil && !list.isEmpty; driverStore.status = ""; driverStore.available = "" }
+                guard !driverStore.busy else { return }
+                driverStore.query = ""
+                driverStore.brand = "All"
+                driverStore.selected = model
+                driverStore.browsing = model == nil && !list.isEmpty
+                driverStore.status = ""
+                driverStore.available = ""
                 pane = .drivers
             },finish:{
                 refreshID = UUID()
@@ -260,6 +265,10 @@ struct SettingsPane:View {
                 }
                     if let model = p.driverRecord {
                         Button("Driver details") {
+                            driverStore.browsing = false
+                            driverStore.available = ""
+                            driverStore.query = ""
+                            driverStore.brand = "All"
                             driverStore.selected = model
                             driverStore.status = ""
                             pane = .drivers

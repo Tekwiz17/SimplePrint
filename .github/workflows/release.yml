@@ -38,7 +38,7 @@ jobs:
         run: |
           tag="v$VERSION"
           git archive --format=zip --prefix=SimplePrint/ -o SimplePrint-source.zip HEAD
-          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip ScannerSources.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "Epson and Canon network scanning beta, searchable driver selection and trusted PPD import. SimplePrint.zip is the only installation download. ScannerSources.zip includes source for SANE and libjpeg-turbo. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
+          gh release create "$tag" SimplePrint.zip SimplePrint-source.zip ScannerSources.zip SHA256SUMS --latest --target "$GITHUB_SHA" --title "SimplePrint $tag" --notes "SimpleScan now checks scanner capabilities, reconnects to your last scanner and puts scan controls beside a live flatbed illustration. SimplePrint keeps in-job printer settings and blocks invalid page ranges. SimplePrint.zip is the only installation download. ScannerSources.zip includes source for SANE and libjpeg-turbo. AGPL-3.0-only. Corresponding source in SimplePrint-source.zip. macOS 14 or later. Unzip and move SimplePrint to Applications. Ad-hoc signed, not notarized. See README for setup and limitations."
       - name: Report build result
         if: always()
         env:

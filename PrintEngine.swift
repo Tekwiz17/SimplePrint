@@ -93,6 +93,7 @@ struct Format: Equatable {
     var reverse = false
     func selection(_ doc:PDFDocument) -> [Int] {
         var ids = (custom || parity == 3) ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
+        if ids.isEmpty { return [] }
         if parity == 1 || parity == 2 { ids = ids.filter { $0 % 2 == parity - 1 } }
         if !edits.overrides.isEmpty || !edits.order.isEmpty || !skipped.isEmpty {
             let eligible = Set(ids).subtracting(skipped)

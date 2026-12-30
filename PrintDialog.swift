@@ -124,6 +124,7 @@ struct Destination: View {
                     VStack(alignment:.leading,spacing:2) {
                         Text(printer.map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
                             .fontWeight(.medium).lineLimit(2).multilineTextAlignment(.leading)
+                        .help(printer.map(title) ?? name)
                         if let p = printer {
                             let detail = [p.connection,p.status].filter { !$0.isEmpty }.joined(separator:" · ")
                             if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(detail) }
@@ -158,7 +159,7 @@ struct Destination: View {
                                         Spacer()
                                         if name == p.id { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
                                     }.padding(9).contentShape(Rectangle())
-                                }.buttonStyle(.plain).disabled(refreshing)
+                                }.buttonStyle(.plain)
                             }
                         }
                     }.frame(height:min(320,CGFloat(grouped.count)*66))
@@ -172,7 +173,9 @@ struct Destination: View {
                 }.pickerStyle(.segmented)
             }
             if loaded && devices.isEmpty {
-                Text("Add a printer in System Settings, then refresh.").foregroundStyle(.secondary)
+                Button("Add a printer in SimplePrint Settings…") { app.settings() }.buttonStyle(.link)
+                } else if loaded && !name.isEmpty && devices.first(where:{$0.id == name})?.available != true {
+                    Text("Choose an available printer or save a PDF.").font(.callout).foregroundStyle(.secondary)
             }
 
         }.task {
@@ -475,6 +478,8 @@ struct Job: View {
     let source:PDFDocument
     let bytes:Data
     let close:()->Void
+    @State private var drafts:[String:(PrintStyle,[String:String])] = [:]
+    @State private var exporting = false
     @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
     @State var format = Format.preferred()
     @State var quantity = "1"
@@ -523,6 +528,13 @@ struct Job: View {
                         }
                         if format.parity == 3 {
                             TextField("1-3, 5",text:$format.range).accessibilityLabel("Page range")
+                            .onChange(of:format.range) { _,_ in
+                                format.edits.overrides.removeAll()
+                                history.removeAll()
+                            }
+                            if !format.range.isEmpty && pages(format.range,source.pageCount).isEmpty {
+                                Text("Use page numbers from 1 to \(source.pageCount), in ascending ranges.").font(.caption).foregroundStyle(.red)
+                            }
                         }
                         HStack {
                             Text("Copies")
@@ -580,7 +592,7 @@ struct Job: View {
                         .keyboardShortcut("s",modifiers:.command)
                         .disabled(scanning || rendered != layout || output == nil)
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
-                    Button(busy ? "Sending…" : "Print",action:{ submit() })
+                    Button(busy ? (exporting ? "Saving…" : "Sending…") : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
                         .overlay { if selected?.offline == true { Color.clear.contentShape(Rectangle()).help("Printer is offline") } }
@@ -588,11 +600,20 @@ struct Job: View {
                 }.controlSize(.regular)
                 }.padding(18).frame(width:364).glassPanel().disabled(busy)
                 }.padding(14).background(Color(nsColor:.windowBackgroundColor))
-         .onChange(of:name,initial:true) { _,queue in
-            let defaults = UserDefaults.standard
-            apply(library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) ??
-                  PrintStyle(.preferred(),duplex:defaults.bool(forKey:"duplex")))
-        }
+         .onChange(of:name,initial:true) { old,queue in
+             if old != queue && !old.isEmpty { drafts[old] = (style,selections) }
+             if let draft = drafts[queue] {
+                 apply(draft.0)
+                 selections = draft.1
+             } else {
+                 let defaults = UserDefaults.standard
+                 if let preset = library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) {
+                     apply(preset)
+                 } else if !old.isEmpty {
+                     apply(PrintStyle(.preferred(),duplex:defaults.bool(forKey:"duplex")))
+                 }
+             }
+         }
         .task(id:layout) {
             let plan = layout
             let input = bytes
@@ -669,6 +690,7 @@ struct Job: View {
         panel.nameFieldStringValue = "SimplePrint.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let gray = format.mono || monoOnly
+        exporting = true
         busy = true
         error = ""
         DispatchQueue.global(qos:.userInitiated).async {
@@ -678,7 +700,7 @@ struct Job: View {
             } catch {
                 DispatchQueue.main.async { self.error = error.localizedDescription }
             }
-            DispatchQueue.main.async { busy = false }
+            DispatchQueue.main.async { exporting = false; busy = false }
         }
     }
     func submit(quick:PrintStyle? = nil) {

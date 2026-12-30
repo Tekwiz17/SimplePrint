@@ -235,6 +235,10 @@ if CommandLine.arguments.contains("--test") {
     plan.edits.overrides[1] = true
     plan.edits.overrides[0] = false
     checkTest(plan.selection(doc) == [1])
+    var invalidRange = plan
+    invalidRange.parity = 3
+    invalidRange.range = "2-1"
+    checkTest(invalidRange.selection(doc).isEmpty)
     plan.economy = true
     let sample = NSMutableData()
     var box = CGRect(x:0,y:0,width:612,height:792)

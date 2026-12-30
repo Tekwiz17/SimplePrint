@@ -44,6 +44,8 @@ struct SettingsPane:View {
     @State private var picking = false
     @State private var renameIDs = [String]()
     @State private var alias = ""
+    private var trimmedAlias:String { alias.trimmingCharacters(in:.whitespacesAndNewlines) }
+    @State private var receiver = "Checking…"
     @State var refreshID = UUID()
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.3.0"
     let repo = "https://github.com/Tekwiz17/SimplePrint"
@@ -119,6 +121,9 @@ struct SettingsPane:View {
             while !Task.isCancelled {
                 let snapshot = await Task.detached(priority:.utility) { PrinterSnapshot() }.value
                 if Task.isCancelled { return }
+                let reserved = await Task.detached(priority:.utility) { snapshot.active && PrintSocket.loaded }.value
+                guard !Task.isCancelled else { return }
+                receiver = !snapshot.active ? "Not set up" : (reserved && app.listener != nil ? "Listening" : "Unavailable")
                 list = snapshot.devices
                 for device in list where device.connection == "Network" {
                     if let usb = device.routes(list).first(where:{$0.connection == "USB"}),
@@ -136,16 +141,21 @@ struct SettingsPane:View {
             VStack(alignment:.leading,spacing:14) {
                 Text("Rename printer").font(.headline)
                 TextField("Printer name",text:$alias)
-                Text("Leave blank to restore the macOS name.").font(.caption)
+                HStack {
+                    Text("Leave blank to restore the macOS name.")
+                    Spacer()
+                    Text("\(trimmedAlias.count)/60").monospacedDigit()
+                }.font(.caption)
+                if trimmedAlias.count > 60 { Text("Use 60 characters or fewer.").font(.caption).foregroundStyle(.red) }
                 HStack {
                     Spacer()
                     Button("Cancel") { renameIDs = [] }.keyboardShortcut(.cancelAction)
                     Button("Save") {
-                        let value = alias.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let value = trimmedAlias
                         for id in renameIDs { UserDefaults.standard.set(value.isEmpty ? nil : value,forKey:"alias."+id) }
                         renameIDs = []
                         refreshID = UUID()
-                    }.keyboardShortcut(.defaultAction).disabled(alias.count > 60)
+                    }.keyboardShortcut(.defaultAction).disabled(trimmedAlias.count > 60)
                 }
             }.padding(24).frame(width:360)
         }
@@ -183,10 +193,10 @@ struct SettingsPane:View {
         case .diagnostics:
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
-                LabeledContent("PDF receiver",value:app.receiverStatus)
-                if active && app.receiverStatus == "Unavailable" {
+                LabeledContent("PDF receiver",value:receiver)
+                if active && receiver == "Unavailable" {
                     Button("Restart PDF Receiver") {
-                        do { try app.startReceiver(); refreshID = UUID() }
+                        do { try app.startReceiver(); note = ""; refreshID = UUID() }
                         catch { note = error.localizedDescription }
                     }
                 }

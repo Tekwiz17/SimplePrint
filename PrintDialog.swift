@@ -339,6 +339,20 @@ struct MarginEditor:View {
     }
 }
 
+enum CopyCount {
+    static func parse(_ input:String) -> Int {
+        let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let n = Int(text), (1...99).contains(n) else { return 0 }
+        return n
+    }
+    static func step(_ input:String, by delta:Int) -> Int {
+        let value = Int(input.trimmingCharacters(in:.whitespacesAndNewlines)) ?? 0
+        if value > 99 { return 99 }
+        if value < 1 { return 1 }
+        return min(99,max(1,value+delta))
+    }
+}
+
 func quickPrintPDF(_ input:Data, format:Format) throws -> Data {
     var risk = false
     guard let pdf = PDFDocument(data:input), let data = format.render(pdf,clipped:{ _ in risk = true }) else {
@@ -466,11 +480,11 @@ struct Job: View {
         }
     }
     private func copyButton(_ symbol:String,_ change:Int) -> some View {
-        Button { quantity = String(min(99,max(1,copies+change))) } label: {
+        Button { quantity = String(CopyCount.step(quantity,by:change)) } label: {
             Image(systemName:symbol).font(.system(size:12,weight:.semibold))
                 .frame(width:32,height:28).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .disabled(change < 0 ? copies <= 1 : copies >= 99)
+            .disabled(change < 0 ? copies == 1 : copies >= 99)
             .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
     }
     @ObservedObject private var library = StyleLibrary.shared
@@ -497,6 +511,7 @@ struct Job: View {
                 Menu("Quick Print") {
                     ForEach(library.data.entries) { item in
                         Button("Print with "+item.name) { submit(quick:item.style) }
+                            .disabled(exportOnly(item.style.paper))
                     }
                 }.disabled(!ready || scanning || copies == 0 || result == nil || rendered != layout)
             }
@@ -531,7 +546,7 @@ struct Job: View {
     @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
     @State var format = Format.preferred()
     @State var quantity = "1"
-    var copies:Int { guard let n = Int(quantity), (1...99).contains(n) else { return 0 }; return n }
+    var copies:Int { CopyCount.parse(quantity) }
     @State private var selected:Printer?
     private var ready:Bool { selected?.id == name && selected?.available == true }
     private var monoOnly:Bool { selected?.monoOnly == true }
@@ -546,9 +561,10 @@ struct Job: View {
     @State var collate = true
     var duplex:String { flip.sides(twoSided:twoSided,landscape:format.landscape) }
     @State private var reportedSizes = [String:Set<String>]()
-    private var pdfOnly:Bool {
+    private var pdfOnly:Bool { exportOnly(format.paper) }
+    private func exportOnly(_ paper:String) -> Bool {
         guard let sizes = reportedSizes[name], !sizes.isEmpty else { return false }
-        return !sizes.contains(format.paper.hasPrefix("Custom.") ? "Custom" : format.paper)
+        return !sizes.contains(paper.hasPrefix("Custom.") ? "Custom" : paper)
     }
     @State var expanded = false
     @State var result:PDFDocument?
@@ -638,8 +654,12 @@ struct Job: View {
                     let total = count * copies
                     let sheets = format.sheets(count,copies:copies,duplex:twoSided && !simplexOnly)
                     VStack(alignment:.leading,spacing:2) {
+                        if copies == 0 { Text("Check copies").font(.callout) }
+                        else if count == 0 { Text("No pages").font(.callout) }
+                        else {
                         Text("\(sheets) \(sheets == 1 ? "sheet" : "sheets")")
                         Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
+                        }
                     }.monospacedDigit().fixedSize()
                     Spacer()
                     Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
@@ -765,6 +785,10 @@ struct Job: View {
         let chosen = selected?.supported(quick ?? style) ?? style
         guard chosen.valid else { return }
         let format = chosen.applying(to:self.format)
+        guard !exportOnly(format.paper) else {
+            error = "This printer doesn’t list that paper size. Choose another size or save a PDF."
+            return
+        }
         let duplex = (FlipEdge(rawValue:chosen.edge) ?? .automatic).sides(twoSided:chosen.duplex,landscape:chosen.landscape)
         let quality = chosen.quality
         let input = bytes

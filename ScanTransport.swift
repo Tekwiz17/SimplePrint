@@ -245,6 +245,9 @@ func runNetworkTests() {
     Task.detached {
         do {
             precondition(!ScanLink.local("8.8.8.8") && ScanLink.local("192.168.1.55"))
+            precondition((try? ScanLink.address("  ",wsd:false)) == nil)
+            precondition((try? ScanLink.address("8.8.8.8",wsd:false)) == nil)
+            precondition((try? ScanLink.address(" scanner.local ",wsd:true)) != nil)
             for wsd in [true,false] {
                 let link = try ScanLink.address("192.168.1.55",wsd:wsd)
                 let fixture:ScanLink.Exchange = { request in

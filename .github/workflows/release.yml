@@ -39,7 +39,11 @@ jobs:
         run: |
           grep -q '^- ' CHANGELOG.md
           if grep -Ev '^(- .+|)$' CHANGELOG.md; then exit 1; fi
+      - name: Test loopback access and fallback
+        run: clang tests/receiver.c -o "$RUNNER_TEMP/receiver-test" && "$RUNNER_TEMP/receiver-test"
       - run: bash build.sh
+      - name: Test cold socket activation
+        run: python3 tests/activation.py
       - name: Attest the tested installation archive
         uses: actions/attest-build-provenance@v2
         with:

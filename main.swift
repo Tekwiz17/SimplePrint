@@ -221,6 +221,9 @@ if CommandLine.arguments.contains("--test") {
             exit(1)
         }
     }
+    checkTest(CopyCount.parse(" 12 ") == 12 && CopyCount.parse("100") == 0)
+    checkTest(CopyCount.step("100",by:-1) == 99 && CopyCount.step("",by:1) == 1)
+    checkTest(CopyCount.step("1",by:-1) == 1 && CopyCount.step("99",by:1) == 99)
     let backups = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("SimplePrint/Backups")
     checkTest(App.legacyCopy(backups.appendingPathComponent(UUID().uuidString+"/SimplePrint.app")))
     checkTest(!App.legacyCopy(backups.appendingPathComponent("Other/SimplePrint.app")))

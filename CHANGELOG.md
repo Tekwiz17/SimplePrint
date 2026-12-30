@@ -1,3 +1,7 @@
-- macOS now reserves the local print port while you’re signed in, even after you quit SimplePrint.
-- SimplePrint checks the connecting account before reading a document and rejects unknown owners.
-- Removing the virtual printer also removes its background receiver.
+- SimplePrint shows when the receiver needs setup and checks its status without blocking Settings.
+- Printer renaming now shows the character limit and ignores extra spaces.
+- Copy controls recover from invalid entries and the footer flags missing pages or invalid quantities.
+- Quick Print respects paper sizes that the selected printer reports as unavailable.
+- SimpleScan checks local addresses before connecting and shows when USB discovery is in progress.
+- Longer scanner names have more room, and a connection in progress can be stopped with Cancel.
+- Cancelling manual scanner setup keeps the chooser open instead of immediately reconnecting.

@@ -62,7 +62,7 @@ struct ScanDesk:View {
                 VStack(spacing:0) {
                     HStack {
                         Image(systemName:"scanner").foregroundStyle(.teal)
-                        Text(model.label(device)).font(.headline).lineLimit(1)
+                        Text(model.label(device)).font(.headline).lineLimit(2).help(model.label(device))
                         Spacer()
                         Button("Change Scanner",action:change)
                     }.padding(12).glassPanel(16).padding(14)
@@ -123,6 +123,7 @@ struct ScanDesk:View {
         return known.count == 1 ? known[0].name : direct.displayName
     }
     private func setupPrinter(_ printer:Printer) {
+        paused = true
         target = printer
         let host = URL(string:printer.address)?.host ?? ""
         direct.address = ScanLink.local(host) ? host : ""
@@ -209,7 +210,7 @@ struct ScanDesk:View {
                 .help("Reconnect to your last scanner. On first use, select the only scanner found.")
             Divider()
             HStack {
-                Button("Other Scanner…") { target = nil; direct.method = "Auto"; manual = true }.buttonStyle(.link)
+                Button("Other Scanner…") { paused = true; target = nil; direct.method = "Auto"; manual = true }.buttonStyle(.link)
                 Spacer()
                 if checking { ProgressView().controlSize(.small) }
                 Button(action:retry) { Image(systemName:"arrow.clockwise").frame(width:24,height:22) }
@@ -228,7 +229,7 @@ struct ScanDesk:View {
                 Label(direct.busy ? "Scanning" : "Connected",systemImage:"checkmark.circle.fill").foregroundStyle(.teal).fontWeight(.medium)
             }
             Spacer()
-            Button("Change",action:change).buttonStyle(.link).disabled(direct.busy)
+            Button("Change scanner",action:change).buttonStyle(.link).disabled(direct.busy)
         }
         VStack(alignment:.leading,spacing:5) {
             Text(connectedName).font(.system(size:22,weight:.semibold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
@@ -298,6 +299,8 @@ struct ManualScanner:View {
     let choose:(ScannerChoice)->Void
     @Environment(\.dismiss) var dismiss
     @State private var expanded = false
+    private var address:String { direct.address.trimmingCharacters(in:.whitespacesAndNewlines) }
+    private var validAddress:Bool { (try? ScanLink.address(address,wsd:direct.method == "WSD")) != nil }
     private var methods:[String] {
         let vendor = printer?.scanBackend ?? ""
         let special = printer == nil ? ["Epson","Canon","Xerox MFP"] : vendor.isEmpty ? [] : [vendor]
@@ -319,12 +322,16 @@ struct ManualScanner:View {
             }
             if printer?.connection == "USB" {
                 Text("Connect the USB cable and wake the printer. When macOS finds its scanner, select it above. For Wi-Fi, choose the network printer instead.")
-                Button("Search again") { model.retry() }
+                Button(model.looking ? "Searching…" : "Search again") { model.retry() }.disabled(model.looking)
             } else {
                 Text("Wake the printer and connect your Mac to the same network. Auto checks for a scanner without starting a scan.").fixedSize(horizontal:false,vertical:true)
                 TextField("Printer IP or .local address",text:$direct.address).disabled(direct.busy)
-                if direct.address.isEmpty {
+                    .onChange(of:direct.address) { _,_ in if !direct.busy { direct.message = "" } }
+                if address.isEmpty {
                     Text("On the printer, open Network or Wi-Fi settings and look for the IP address.").font(.callout).foregroundStyle(.secondary)
+                }
+                if !address.isEmpty && !validAddress {
+                    Text("Enter a local IP address or a name like scanner.local.").font(.callout).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("Connection options",isExpanded:$expanded) {
                     Picker("Method",selection:$direct.method) {
@@ -341,11 +348,11 @@ struct ManualScanner:View {
                 Spacer()
                 if direct.busy { ProgressView().controlSize(.small) }
                 if printer?.connection != "USB" {
-                    Button("Connect") { direct.connect(fallback:printer?.scanBackend ?? "Auto",title:printer?.name ?? "") }
-                        .buttonStyle(.borderedProminent).disabled(direct.busy || direct.address.isEmpty).keyboardShortcut(.defaultAction)
+                    Button(direct.busy ? "Connecting…" : "Connect") { direct.connect(fallback:printer?.scanBackend ?? "Auto",title:printer?.name ?? "") }
+                        .buttonStyle(.borderedProminent).disabled(direct.busy || !validAddress).keyboardShortcut(.defaultAction)
                 }
             }
-        }.padding(24).frame(width:420).onAppear { direct.message = "" }
+        }.padding(24).frame(width:440).interactiveDismissDisabled(direct.busy).onAppear { direct.message = "" }
         .onChange(of:direct.connected) { _,ready in if ready { printer?.markSetup(direct.profile?.link.id ?? direct.vendor?.id ?? ""); dismiss() } }
     }
 }

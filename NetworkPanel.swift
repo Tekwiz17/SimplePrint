@@ -84,7 +84,7 @@ final class ScanResolver:NSObject,NetServiceDelegate {
                     if ["epsonds:net:"+host,"epson2:net:"+host].contains(token) {
                         let item = VendorScan(device:token,name:"Epson · "+host,host:host)
                         if (try? await item.options()) != nil, !Task.isCancelled { matches = [item] }
-                    } else if token.hasPrefix("pixma:"), let found = try? await VendorScan.discover(host), !Task.isCancelled {
+                    } else if (token.hasPrefix("pixma:") || token.hasPrefix("xerox_mfp:")), let found = try? await VendorScan.discover(host), !Task.isCancelled {
                         matches = found.filter { $0.device == token }
                     }
                 }
@@ -136,6 +136,12 @@ final class ScanResolver:NSObject,NetServiceDelegate {
     }
     private func manufacturer(_ input:String,_ mode:String) async throws {
         let host = try ScanLink.address(input,wsd:false).url.host!
+        if mode == "Xerox MFP" {
+            let found = try await VendorScan.discover(host)
+            guard let device = found.first(where:{$0.family == mode}) else { throw ScanIssue("No compatible MFP responded. Try AirScan or WSD.") }
+            try await use(device)
+            return
+        }
         if mode != "Canon" {
             for backend in ["epsonds","epson2"] {
                 try Task.checkCancellation()
@@ -151,7 +157,7 @@ final class ScanResolver:NSObject,NetServiceDelegate {
         }
         throw ScanIssue("No compatible scanner replied. Check the IP address and close other scanning apps.")
     }
-    func connect() {
+    func connect(fallback:String = "Auto",title:String = "") {
         guard !busy else { return }
         busy = true
         displayName = ""
@@ -162,7 +168,7 @@ final class ScanResolver:NSObject,NetServiceDelegate {
         let input = address, mode = method
         work = Task {
             defer { busy = false }
-            if mode == "Epson" || mode == "Canon" {
+            if ["Epson","Canon","Xerox MFP"].contains(mode) {
                 do { try await manufacturer(input,mode) }
                 catch { message = Task.isCancelled ? "" : error.localizedDescription }
                 return
@@ -178,16 +184,16 @@ final class ScanResolver:NSObject,NetServiceDelegate {
                     try Task.checkCancellation()
                     let p = try await endpoint.inspect()
                     try Task.checkCancellation()
-                    select(p,name:endpoint.url.host ?? input)
+                    select(p,name:title.isEmpty ? (endpoint.url.host ?? input) : title)
                     return
                 } catch {
                     if Task.isCancelled { message = ""; return }
                     message = error is ScanIssue ? error.localizedDescription : "No response. Check the address and enable WSD scanning or AirScan on the printer."
                 }
             }
-            if mode == "Auto" && !Task.isCancelled {
-                message = "Checking Epson and Canon scanning…"
-                do { try await manufacturer(input,mode) }
+            if mode == "Auto" && !fallback.isEmpty && !Task.isCancelled {
+                message = "Checking direct scanning…"
+                do { try await manufacturer(input,fallback) }
                 catch { message = Task.isCancelled ? "" : error.localizedDescription }
             }
         }
@@ -240,48 +246,6 @@ final class ScanResolver:NSObject,NetServiceDelegate {
 }
 
 
-final class CropPDF:PDFView {
-    var startPoint:NSPoint?
-    var box = NSView()
-    var commit:(CGRect)->Void = { _ in }
-    override func hitTest(_ point:NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-    override func mouseDown(with event:NSEvent) {
-        startPoint = convert(event.locationInWindow,from:nil)
-        box.wantsLayer = true
-        box.layer?.borderWidth = 2
-        box.layer?.borderColor = NSColor.controlAccentColor.cgColor
-        box.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor
-        box.frame = .zero
-        addSubview(box)
-    }
-    override func mouseDragged(with event:NSEvent) {
-        guard let a = startPoint else { return }
-        let b = convert(event.locationInWindow,from:nil)
-        box.frame = CGRect(x:min(a.x,b.x),y:min(a.y,b.y),width:abs(a.x-b.x),height:abs(a.y-b.y))
-    }
-    override func mouseUp(with event:NSEvent) {
-        defer { box.removeFromSuperview(); startPoint = nil }
-        guard let page = document?.page(at:0) else { return }
-        let rect = convert(box.frame,to:page).intersection(page.bounds(for:.cropBox))
-        if rect.width > 8 && rect.height > 8 { commit(rect) }
-    }
-}
-struct CropView:NSViewRepresentable {
-    let item:Sheet
-    let commit:(CGRect)->Void
-    func makeNSView(context:Context) -> CropPDF {
-        let view = CropPDF()
-        view.commit = commit
-        view.displayBox = .cropBox
-        let doc = PDFDocument()
-        doc.insert(item.output(),at:0)
-        view.document = doc
-        view.autoScales = true
-        return view
-    }
-    func updateNSView(_ view:CropPDF,context:Context) {}
-}
-
 struct PendingView:View {
     @ObservedObject var model:Studio
     @State private var cropping = false
@@ -290,7 +254,7 @@ struct PendingView:View {
         if let item = model.pending.first {
             VStack {
                 if cropping {
-                    Text("Drag over the area to keep.").foregroundStyle(.secondary)
+                    
                     CropView(item:item) { rect in
                         guard model.pending.first?.id == item.id else { return }
                         model.pending[0].crop = rect
@@ -326,7 +290,7 @@ struct PendingView:View {
                     }
                     Spacer()
                     if model.pending.count == 1 {
-                        Button("Rescan") { model.pending.removeFirst(); cropping = false; model.scanning = true }
+                        Button("Retake Page") { model.pending.removeFirst(); cropping = false; model.scanning = true }
                     }
                     Button("Discard") { model.pending.removeFirst(); cropping = false }
                     if model.pending.count > 1 {

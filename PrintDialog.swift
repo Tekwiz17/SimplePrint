@@ -76,14 +76,14 @@ struct Destination: View {
             let group = p.routes(devices)
             if group.count == 1 { return true }
             if group.contains(where:{$0.id == name}) { return p.id == name }
-            let saved = UserDefaults.standard.string(forKey:"route."+(p.physicalKey ?? ""))
+            let saved = UserDefaults.standard.string(forKey:"route."+(p.routeKey(devices) ?? ""))
             return p.id == (group.first(where:{$0.id == saved}) ?? group[0]).id
         }
     }
     private func choose(_ p:Printer) {
         name = p.id
         selection(p)
-        if let key = p.physicalKey { UserDefaults.standard.set(p.id,forKey:"route."+key) }
+        if let key = p.routeKey(devices) { UserDefaults.standard.set(p.id,forKey:"route."+key) }
     }
     @State var showing = false
     @State var devices = [Printer]()

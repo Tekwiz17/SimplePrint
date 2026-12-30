@@ -6,11 +6,11 @@ struct VendorScan:Identifiable,Equatable {
     let name:String
     let host:String
     var id:String { device+"@"+host }
-    var family:String { device.hasPrefix("pixma:") ? "Canon" : "Epson" }
+    var family:String { device.hasPrefix("xerox_mfp:") ? "Xerox MFP" : device.hasPrefix("pixma:") ? "Canon" : "Epson" }
     static func config(_ host:String,discovery:Bool) -> [String:String] {
         let epson = discovery ? "net autodiscovery" : "net "+host
         let canon = discovery ? "" : "auto_detection=no\nbjnp://"+host+"\nmfnp://"+host
-        return ["dll":"epsonds\nepson2\npixma","epsonds":epson,"epson2":epson,"pixma":canon]
+        return ["dll":"epsonds\nepson2\npixma\nxerox_mfp","xerox_mfp":discovery ? "" : "tcp "+host,"epsonds":epson,"epson2":epson,"pixma":canon]
     }
     static func execute(_ args:[String],host:String,discovery:Bool = false,seconds:Double = 18) async throws -> Data {
         guard discovery || ScanLink.local(host) else { throw ScanIssue("Enter a local printer address.") }
@@ -71,7 +71,7 @@ struct VendorScan:Identifiable,Equatable {
             if token.hasPrefix("epsonds:net:") || token.hasPrefix("epson2:net:") {
                 address = String(token.split(separator:":").last ?? "")
                 guard ScanLink.local(address) else { return nil }
-            } else if !token.hasPrefix("pixma:") { return nil }
+            } else if token.hasPrefix("xerox_mfp:") { guard ScanLink.local(host) else { return nil } } else if !token.hasPrefix("pixma:") { return nil }
             return VendorScan(device:token,name:(parts[1]+" "+parts[2]).trimmingCharacters(in:.whitespaces),host:address)
         }
     }

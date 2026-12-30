@@ -1,0 +1,77 @@
+import SwiftUI
+import PDFKit
+
+struct Review: NSViewRepresentable {
+    let sheet:Sheet
+    func makeNSView(context:Context) -> PDFView {
+        let view = PDFView()
+        let doc = PDFDocument()
+        doc.insert(sheet.output(),at:0)
+        view.document = doc
+        view.displayBox = .cropBox
+        view.backgroundColor = .clear
+        view.autoScales = true
+        return view
+    }
+    func updateNSView(_ view:PDFView,context:Context) {}
+}
+
+struct PageThumbnail:View, Equatable {
+    let item:Sheet
+    static func == (lhs:Self,rhs:Self) -> Bool {
+        lhs.item.id == rhs.item.id && lhs.item.angle == rhs.item.angle && lhs.item.crop == rhs.item.crop
+    }
+    var body:some View {
+        Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
+            .resizable().scaledToFit().frame(width:54,height:66).shadow(radius:1)
+            .accessibilityHidden(true)
+    }
+}
+
+struct ReviewDesk:View {
+    @ObservedObject var model:Studio
+    @State private var cropping = false
+    let item:Sheet
+    let position:Int
+    var body:some View {
+        VStack(spacing:0) {
+            if cropping {
+                
+                CropView(item:item) { rect in
+                    model.crop(item.id,to:rect)
+                    cropping = false
+                }
+            } else {
+                Review(sheet:item).id("\(item.id)-\(item.angle)-\(String(describing:item.crop))")
+            }
+            HStack(spacing:10) {
+                if cropping {
+                    Button("Cancel Crop") { cropping = false }.keyboardShortcut(.cancelAction)
+                } else {
+                    Button { cropping = true } label: { Label("Crop",systemImage:"crop") }
+                    if item.crop != nil {
+                        Button { model.crop(item.id,to:nil) } label: { Image(systemName:"crop.rotate") }
+                            .help("Reset crop").accessibilityLabel("Reset crop")
+                    }
+                    Button { model.rotate(-90) } label: { Image(systemName:"rotate.left") }
+                        .help("Rotate left").accessibilityLabel("Rotate left")
+                    Button { model.rotate(90) } label: { Image(systemName:"rotate.right") }
+                        .help("Rotate right").accessibilityLabel("Rotate right")
+                    Divider().frame(height:18)
+                    Button { model.removePage() } label: { Image(systemName:"trash") }
+                        .help("Remove page").accessibilityLabel("Remove page")
+                }
+                Spacer()
+                Text("Page \(position+1) of \(model.pages.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                if !cropping {
+                    Button("Scan Another Page",systemImage:"scanner") { model.scanning = true }
+                    Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s")
+                }
+            }.controlSize(.regular).padding(14).glassPanel(20).padding(12)
+        }
+        .onChange(of:item.angle) { _,_ in cropping = false }
+        .onChange(of:item.crop) { _,_ in cropping = false }
+    }
+}
+

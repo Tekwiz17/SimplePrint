@@ -41,7 +41,24 @@ extension Printer {
         return (model+"-"+serial).lowercased()
     }
     var route:String { connection == "Network" ? "Network" : connection.isEmpty ? id : connection }
+    func candidate(_ list:[Printer]) -> Printer? {
+        guard !modelKey.isEmpty, ["Network","USB"].contains(connection) else { return nil }
+        let group = list.filter { $0.modelKey == modelKey && ["Network","USB"].contains($0.connection) }
+        guard group.count == 2, let other = group.first(where:{$0.connection != connection}) else { return nil }
+        if let a = physicalKey, let b = other.physicalKey, a != b { return nil }
+        return other
+    }
+    func pairKey(_ other:Printer) -> String {
+        "pair."+modelKey+"."+[id,other.id].sorted().joined(separator:"/")
+    }
+    func routeKey(_ list:[Printer]) -> String? {
+        if let other = candidate(list), UserDefaults.standard.bool(forKey:pairKey(other)) { return pairKey(other) }
+        return physicalKey
+    }
     func routes(_ list:[Printer]) -> [Printer] {
+        if let other = candidate(list), let flag = UserDefaults.standard.object(forKey:pairKey(other)) as? Bool {
+            return flag ? [self,other].sorted{$0.connection < $1.connection} : [self]
+        }
         guard let key = physicalKey else { return [self] }
         let group = list.filter { $0.physicalKey == key }
         return group.count == 2 && Set(group.map(\.connection)) == ["Network","USB"] ? group : [self]

@@ -311,80 +311,6 @@ struct Capture: NSViewRepresentable {
     }
 }
 
-struct Review: NSViewRepresentable {
-    let sheet:Sheet
-    func makeNSView(context:Context) -> PDFView {
-        let view = PDFView()
-        let doc = PDFDocument()
-        doc.insert(sheet.output(),at:0)
-        view.document = doc
-        view.displayBox = .cropBox
-        view.backgroundColor = .clear
-        view.autoScales = true
-        return view
-    }
-    func updateNSView(_ view:PDFView,context:Context) {}
-}
-
-private struct PageThumbnail:View, Equatable {
-    let item:Sheet
-    static func == (lhs:Self,rhs:Self) -> Bool {
-        lhs.item.id == rhs.item.id && lhs.item.angle == rhs.item.angle && lhs.item.crop == rhs.item.crop
-    }
-    var body:some View {
-        Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
-            .resizable().scaledToFit().frame(width:54,height:66).shadow(radius:1)
-            .accessibilityHidden(true)
-    }
-}
-
-struct ReviewDesk:View {
-    @ObservedObject var model:Studio
-    @State private var cropping = false
-    let item:Sheet
-    let position:Int
-    var body:some View {
-        VStack(spacing:0) {
-            if cropping {
-                Text("Drag over the area to keep.").foregroundStyle(.secondary).padding(.top,8)
-                CropView(item:item) { rect in
-                    model.crop(item.id,to:rect)
-                    cropping = false
-                }
-            } else {
-                Review(sheet:item).id("\(item.id)-\(item.angle)-\(String(describing:item.crop))")
-            }
-            HStack(spacing:10) {
-                if cropping {
-                    Button("Cancel Crop") { cropping = false }.keyboardShortcut(.cancelAction)
-                } else {
-                    Button { cropping = true } label: { Label("Crop",systemImage:"crop") }
-                    if item.crop != nil {
-                        Button { model.crop(item.id,to:nil) } label: { Image(systemName:"crop.rotate") }
-                            .help("Reset crop").accessibilityLabel("Reset crop")
-                    }
-                    Button { model.rotate(-90) } label: { Image(systemName:"rotate.left") }
-                        .help("Rotate left").accessibilityLabel("Rotate left")
-                    Button { model.rotate(90) } label: { Image(systemName:"rotate.right") }
-                        .help("Rotate right").accessibilityLabel("Rotate right")
-                    Divider().frame(height:18)
-                    Button { model.removePage() } label: { Image(systemName:"trash") }
-                        .help("Remove page").accessibilityLabel("Remove page")
-                }
-                Spacer()
-                Text("Page \(position+1) of \(model.pages.count)").monospacedDigit().foregroundStyle(.secondary)
-                Spacer()
-                if !cropping {
-                    Button("Scan Next",systemImage:"scanner") { model.scanning = true }
-                    Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s")
-                }
-            }.controlSize(.regular).padding(14).glassPanel(20).padding(12)
-        }
-        .onChange(of:item.angle) { _,_ in cropping = false }
-        .onChange(of:item.crop) { _,_ in cropping = false }
-    }
-}
-
 struct Workspace: View {
     @ObservedObject var model:Studio
     @StateObject private var direct = DirectScanner()
@@ -510,6 +436,16 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let wireless = Printer(id:"Office",options:["device-uri":"dnssd://Office","printer-make-and-model":"EPSON ET-2850 Series, AirPrint"],standard:false)
             precondition(wireless.connection == "Network" && Studio.matches(wireless,"Epson ET 2850"))
             precondition(!Studio.matches(wireless,"Epson ET-2851") && !Studio.matches(wireless,""))
+            precondition(wireless.scanBackend == "Epson")
+            let testArea = CGRect(x:0,y:0,width:200,height:400)
+            let quarter = CGRect(x:0,y:0,width:0.5,height:0.5)
+            precondition(CropView.convert(quarter,testArea,0) == CGRect(x:0,y:200,width:100,height:200))
+            precondition(CropView.convert(quarter,testArea,90) == CGRect(x:0,y:0,width:100,height:200))
+            precondition(CropView.convert(quarter,testArea,180).minX == 100)
+            precondition(CropView.convert(quarter,testArea,270).minY == 200)
+            let mfp = VendorScan.parse("xerox_mfp:tcp 192.168.1.2|Samsung|SCX",host:"192.168.1.2")
+            precondition(mfp.first?.family == "Xerox MFP")
+            print("Crop rotation and scanner routing passed")
             let model = Studio()
             let queue = Printer(id:"Office",options:["device-uri":"ipp://192.168.1.10/ipp/print"],standard:false)
             let probes = ScanSource.sources([queue,queue,wireless],[:],saved:"",method:"Auto")

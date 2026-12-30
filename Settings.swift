@@ -251,9 +251,40 @@ struct SettingsPane:View {
         if list.isEmpty {
             Section { inventoryRows; Button("Add a printer") { pane = .add } }
         }
-        ForEach(list) { p in
+        ForEach(list.filter { $0.connection != "USB" || $0.routes(list).count == 1 }) { p in
             Section {
+                let group = p.routes(list)
                 DisclosureGroup {
+                    if group.count > 1 {
+                        ForEach(group) { device in
+                            DisclosureGroup(device.route) { details(device) }
+                        }
+                        Button("Separate printers") { pair(p,false) }
+                    } else { details(p) }
+                } label: {
+                    PrinterHeading(p:p)
+                    if group.count > 1 { Text("+ USB").foregroundStyle(.secondary) }
+                }
+                if p.connection == "Network", group.count == 1, let usb = p.candidate(list),
+                   UserDefaults.standard.object(forKey:p.pairKey(usb)) == nil {
+                    HStack {
+                        Text("Also connected as "+usb.name+" over USB? Merge only if this is the same printer. macOS settings stay unchanged.").font(.callout)
+                        Spacer()
+                        Button("Merge") { pair(p,true) }
+                    }
+                } else if p.connection == "Network", group.count == 1, p.candidate(list) != nil {
+                    Button("Merge USB and network in SimplePrint") { pair(p,true) }
+                }
+            }
+        }
+        Button("Open Printers & Scanners",action:systemPrinters)
+    }
+    func pair(_ printer:Printer,_ enabled:Bool) {
+        guard let other = printer.candidate(list) else { return }
+        UserDefaults.standard.set(enabled,forKey:printer.pairKey(other))
+        list = Array(list)
+    }
+    @ViewBuilder func details(_ p:Printer) -> some View {
                 LabeledContent("Queue",value:p.id)
                 LabeledContent("Model / driver",value:p.options["printer-make-and-model"] ?? "Unavailable")
                 DisclosureGroup("Connection details") {
@@ -279,10 +310,6 @@ struct SettingsPane:View {
                     }
                     if let jobs = count[p.id] { LabeledContent("Queued jobs",value:String(jobs)) }
                         SupplyView(p:p)
-                    } label: { PrinterHeading(p:p) }
-            }
-        }
-        Button("Open Printers & Scanners",action:systemPrinters)
     }
     func systemPrinters() {
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Print-Scan-Settings.extension")!)

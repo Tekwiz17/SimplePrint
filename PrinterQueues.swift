@@ -39,3 +39,21 @@ func printers() -> [Printer] {
     }
     return devices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 }
+import AppKit
+extension Printer {
+    var icon:NSImage? {
+        guard !id.contains("/"),
+              let ppd = try? String(contentsOfFile:"/etc/cups/ppd/"+id+".ppd",encoding:.isoLatin1),
+              let line = ppd.components(separatedBy:"\n").first(where:{$0.hasPrefix("*APPrinterIconPath:")}),
+              let path = line.components(separatedBy:"\"").dropFirst().first,
+              path.hasPrefix("/Library/Printers/") || path.hasPrefix("/System/Library/Printers/"),
+              !path.contains(".."), path.hasSuffix(".icns") else { return nil }
+        return NSImage(contentsOfFile:path)
+    }
+    var modelKey:String {
+        let raw = (options["printer-make-and-model"] ?? "").components(separatedBy:",")[0]
+        let value = raw.lowercased().components(separatedBy:CharacterSet.alphanumerics.inverted)
+            .filter { !["series","airprint","usb","network","wireless","driver"].contains($0) }.joined()
+        return value.contains(where:{$0.isNumber}) ? value : ""
+    }
+}

@@ -29,13 +29,13 @@ for cpu in arm64 x86_64; do
   export XML_LIBS=-lxml2 XML_CFLAGS="-I$(xcrun --show-sdk-path)/usr/include/libxml2" JPEG_LIBS=-ljpeg JPEG_CFLAGS="-I$prefix/include"
   arch_args=""
   if [ "$cpu" = x86_64 ]; then arch_args="--build=aarch64-apple-darwin --host=x86_64-apple-darwin"; fi
-  BACKENDS="epsonds epson2 pixma test" ./configure $arch_args --prefix=/var/empty --disable-shared --enable-static --enable-preload --without-usb --without-gphoto2 --without-snmp --disable-saned --disable-dependency-tracking --without-usb-record-replay
+  BACKENDS="epsonds epson2 pixma xerox_mfp test" ./configure $arch_args --prefix=/var/empty --disable-shared --enable-static --enable-preload --without-usb --without-gphoto2 --without-snmp --disable-saned --disable-dependency-tracking --without-usb-record-replay
   for part in include lib sanei backend; do make -C "$part" -j4; done
   make -C frontend -j4 scanimage
   cp frontend/scanimage "$work/scanimage-$cpu"
   otool -L frontend/scanimage
   if otool -L frontend/scanimage | grep -E '/opt/|/usr/local/|/private/'; then exit 1; fi
-  for name in epson2 epsonds pixma test; do grep -F "PRELOAD_DEFN($name)" backend/dll-preload.h; done
+  for name in epson2 epsonds pixma xerox_mfp test; do grep -F "PRELOAD_DEFN($name)" backend/dll-preload.h; done
   cd ..
 done
 lipo -create scanimage-arm64 scanimage-x86_64 -output "$out/scanimage"

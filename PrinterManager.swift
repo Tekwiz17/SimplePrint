@@ -51,15 +51,7 @@ extension Printer {
         default: return ""
         }
     }
-    var icon:NSImage? {
-        guard !id.contains("/"),
-              let ppd = try? String(contentsOfFile:"/etc/cups/ppd/"+id+".ppd",encoding:.isoLatin1),
-              let line = ppd.components(separatedBy:"\n").first(where:{$0.hasPrefix("*APPrinterIconPath:")}),
-              let path = line.components(separatedBy:"\"").dropFirst().first,
-              path.hasPrefix("/Library/Printers/") || path.hasPrefix("/System/Library/Printers/"),
-              !path.contains(".."), path.hasSuffix(".icns") else { return nil }
-        return NSImage(contentsOfFile:path)
-    }
+
 }
 
 func installed() -> Bool {

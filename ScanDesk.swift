@@ -8,6 +8,7 @@ struct ScanDesk:View {
     @AppStorage("scanAutoConnect") private var automatic = true
     @AppStorage("lastScannerChoice") private var saved = ""
     @State private var paused = false
+    @State private var target:Printer?
     @State private var manual = false
     @State private var started = false
     @Environment(\.colorScheme) private var scheme
@@ -85,7 +86,7 @@ struct ScanDesk:View {
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(backdrop)
         .sheet(isPresented:$manual) {
-            ManualScanner(direct:direct)
+            ManualScanner(direct:direct,printer:target,model:model,choose:choose)
         }
         .onAppear {
             guard !started, !testing, !connected else { return }
@@ -112,12 +113,12 @@ struct ScanDesk:View {
 
     @ViewBuilder private var setup:some View {
         let options = choices
-        Text(direct.busy ? "Connecting…" : !options.isEmpty ? "Choose a scanner" : checking ? "Finding scanners…" : "No scanners found")
+        Text(direct.busy ? "Connecting…" : !options.isEmpty || !model.queues.isEmpty ? "Choose a scanner" : checking ? "Finding scanners…" : "No scanners found")
             .font(.system(size:23,weight:.semibold,design:.rounded))
         if direct.busy {
             HStack { ProgressView().controlSize(.small); Text(direct.message); Spacer(); Button("Cancel") { direct.cancel() } }
         } else {
-            if options.isEmpty {
+            if options.isEmpty && model.queues.isEmpty {
                 if model.networkBlocked {
                     Text("Allow SimpleScan to find devices on your local network.").foregroundStyle(.secondary)
                     Button("Open Local Network Settings…") { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!) }
@@ -130,7 +131,7 @@ struct ScanDesk:View {
                         ForEach(options) { item in
                             Button { choose(item) } label: {
                                 HStack(spacing:12) {
-                                    Image(systemName:"scanner").font(.title2).foregroundStyle(.teal)
+                                    PrinterArt(printer:model.queues.first { $0.name == item.title })
                                     VStack(alignment:.leading,spacing:3) {
                                         Text(item.title).fontWeight(.medium).lineLimit(2)
                                         Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -138,17 +139,40 @@ struct ScanDesk:View {
                                     Spacer()
                                     Image(systemName:"chevron.right").foregroundStyle(.secondary)
                                 }.padding(10).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).help("Connect to "+item.title)
+                        }
+                        if !model.queues.isEmpty {
+                            Text("Set up from SimplePrint").font(.subheadline.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
+                            ForEach(model.queues) { printer in
+                                Button {
+                                    target = printer
+                                    let host = URL(string:printer.address)?.host ?? ""
+                                    direct.address = ScanLink.local(host) ? host : ""
+                                    direct.method = "Auto"
+                                    manual = true
+                                } label: {
+                                    HStack(spacing:10) {
+                                        PrinterArt(printer:printer)
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(printer.name).lineLimit(1)
+                                            Text(printer.connection+" · Check scan support").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                                    }.padding(.horizontal,10).frame(height:60).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+                                }.buttonStyle(.plain).help("Set up scanning for "+printer.name)
+                            }
                         }
                     }
-                }.frame(height:min(216,CGFloat(options.count)*72))
+                }.frame(height:min(255,CGFloat(options.count+model.queues.count)*74+48))
             }
-            if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout) }
+            if model.networkBlocked && !model.queues.isEmpty { Text("Allow Local Network access in System Settings.").font(.callout) }
+            if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout).lineLimit(3) }
             Toggle("Auto-connect",isOn:$automatic).toggleStyle(.switch).frame(maxWidth:.infinity,alignment:.leading)
                 .help("Reconnect to your last scanner. On first use, select the only scanner found.")
             Divider()
             HStack {
-                Button("Enter Address…") { manual = true }.buttonStyle(.link)
+                Button("Other Scanner…") { target = nil; direct.method = "Auto"; manual = true }.buttonStyle(.link)
                 Spacer()
                 if checking { ProgressView().controlSize(.small) }
                 Button(action:retry) { Image(systemName:"arrow.clockwise").frame(width:24,height:22) }
@@ -210,24 +234,81 @@ struct ScanDesk:View {
     }
 }
 
+struct PrinterArt:View {
+    let printer:Printer?
+    var body:some View {
+        Group {
+            if let image = printer?.icon { Image(nsImage:image).resizable().scaledToFit() }
+            else { Image(systemName:"printer.fill").font(.title2).foregroundStyle(.teal) }
+        }.frame(width:36,height:36).accessibilityHidden(true)
+    }
+}
+
+extension Printer {
+    var scanBackend:String {
+        let text = (name+" "+(options["printer-make-and-model"] ?? "")).lowercased()
+        if text.contains("epson") { return "Epson" }
+        if text.contains("canon") { return "Canon" }
+        if ["xerox","samsung","dell"].contains(where:{ text.contains($0) }) { return "Xerox MFP" }
+        return ""
+    }
+}
+
 struct ManualScanner:View {
     @ObservedObject var direct:DirectScanner
+    let printer:Printer?
+    @ObservedObject var model:Studio
+    let choose:(ScannerChoice)->Void
     @Environment(\.dismiss) var dismiss
-    @FocusState var focused:Bool
+    @State private var expanded = false
+    private var methods:[String] {
+        let vendor = printer?.scanBackend ?? ""
+        let special = printer == nil ? ["Epson","Canon","Xerox MFP"] : vendor.isEmpty ? [] : [vendor]
+        return ["Auto","AirScan","WSD"]+special
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("Connect by address").font(.title2.weight(.semibold))
-            TextField("Printer IP, .local name or scanner URL",text:$direct.address).focused($focused).disabled(direct.busy)
-            Picker("Method",selection:$direct.method) {
-                ForEach(["Auto","Epson","Canon","WSD","AirScan"],id:\.self) { Text($0).tag($0) }
-            }.disabled(direct.busy)
-            if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary) }
             HStack {
-                Spacer()
-                Button("Cancel") { direct.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Connect") { direct.connect() }.disabled(direct.busy || direct.address.isEmpty).keyboardShortcut(.defaultAction)
+                PrinterArt(printer:printer)
+                Text(printer?.name ?? "Network scanner").font(.title2.weight(.semibold)).lineLimit(2)
             }
-        }.padding(24).frame(width:390).onAppear { focused = true; direct.message = "" }
+            if let p = printer {
+                ForEach(model.devices.filter { Studio.matches(p,$0.name ?? "") },id:\.self) { device in
+                    Button("Use "+model.label(device)) {
+                        choose(ScannerChoice(id:"native:"+(device.uuidString ?? String(describing:ObjectIdentifier(device))),title:p.name,detail:"macOS",route:.native(device)))
+                        dismiss()
+                    }.disabled(direct.busy)
+                }
+            }
+            if printer?.connection == "USB" {
+                Text("Connect the USB cable and wake the printer. When macOS finds its scanner, select it above. For Wi-Fi, choose the network printer instead.")
+                Button("Search again") { model.retry() }
+            } else {
+                Text("Wake the printer and connect your Mac to the same network. Auto checks for a scanner without starting a scan.").fixedSize(horizontal:false,vertical:true)
+                TextField("Printer IP or .local address",text:$direct.address).disabled(direct.busy)
+                if direct.address.isEmpty {
+                    Text("On the printer, open Network or Wi-Fi settings and look for the IP address.").font(.callout).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("Connection options",isExpanded:$expanded) {
+                    Picker("Method",selection:$direct.method) {
+                        ForEach(methods,id:\.self) { mode in
+                            Text(mode == "Xerox MFP" ? "Samsung / Xerox / Dell (beta)" : mode).tag(mode)
+                        }
+                    }.disabled(direct.busy)
+                    Text("Try WSD if AirScan is off. Direct modes work on selected models only.").font(.caption).foregroundStyle(.secondary)
+                }
+                if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
+            }
+            HStack {
+                Button("Cancel") { direct.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if direct.busy { ProgressView().controlSize(.small) }
+                if printer?.connection != "USB" {
+                    Button("Connect") { direct.connect(fallback:printer?.scanBackend ?? "Auto",title:printer?.name ?? "") }
+                        .buttonStyle(.borderedProminent).disabled(direct.busy || direct.address.isEmpty).keyboardShortcut(.defaultAction)
+                }
+            }
+        }.padding(24).frame(width:420).onAppear { direct.message = "" }
         .onChange(of:direct.connected) { _,ready in if ready { dismiss() } }
     }
 }

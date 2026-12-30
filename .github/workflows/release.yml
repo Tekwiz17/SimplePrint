@@ -2,6 +2,7 @@ name: Build and release
 on:
   push:
     branches: [main]
+    paths-ignore: ['site/**', '.github/workflows/site.yml', 'tests/site.cjs', '**.md', 'Casks/**']
   workflow_dispatch:
 permissions:
   contents: write

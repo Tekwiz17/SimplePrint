@@ -39,7 +39,7 @@ struct PaperStock:Identifiable {
         let parts = id.dropFirst(7).components(separatedBy:"x")
         guard parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]),
               (36...1728).contains(w), (w...2592).contains(h), id == "Custom.\(w)x\(h)" else { return nil }
-        return Self(id,"Custom",String(format:"%.3g × %.3g in",Double(w)/72,Double(h)/72),w,h,[])
+        return Self(id,"Custom",String(format:"%.5g × %.5g in",Double(w)/72,Double(h)/72),w,h,[])
     }
     static func customAllowed(_ options:[DeviceOption]) -> Bool {
         options.contains { $0.title == "Paper size" && $0.values.contains("Custom.WIDTHxHEIGHT") }

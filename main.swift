@@ -381,7 +381,8 @@ if CommandLine.arguments.contains("--test") {
     }
     let variable = DeviceOption.parse("PageSize/Size: *Letter Custom.WIDTHxHEIGHT")
     checkTest((try? PaperStock.media("Custom.324x540",variable)) == "Custom.324x540")
-    checkTest((try? PaperStock.media("Custom.324x540",feeds)) == nil)
+    let fixedSizes = DeviceOption.parse("PageSize/Size: *Letter A4")
+    checkTest((try? PaperStock.media("Custom.324x540",fixedSizes)) == nil)
     checkTest(PaperStock.find("Custom.0x100") == nil && PaperStock.find("Custom.500x300") == nil)
     checkTest(PaperStock.key("4 × 6 in") == "4x6in")
     var customPaper = Format()

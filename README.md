@@ -91,6 +91,15 @@ sudo /usr/sbin/lpadmin -p SimplePrint -P '/Applications/SimplePrint.app/Contents
 2. In the preview, choose your physical printer. Select, rotate or reorder pages and check the sheet count.
 3. Click **Print** to send the job, or press **⌘S** to save a PDF.
 
+<details>
+<summary>Watch SimplePrint skip a blank page and preview a print job (33 seconds)</summary>
+
+![A four-page sample travel guide opens in SimplePrint. Skip blank pages removes one page before printing.](site/SimplePrint.gif)
+
+[Watch with playback controls](https://simplesuite-apps.vercel.app/simpleprint#film-title)
+
+</details>
+
 [Paper sizes and trays](GUIDE.md#advanced) · [Presets and Quick Print](GUIDE.md#presets-and-quick-print) · [Printer setup and drivers](GUIDE.md#driver-library)
 
 ## Scan with SimpleScan

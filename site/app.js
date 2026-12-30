@@ -4,8 +4,8 @@ const page=location.pathname.split('/')[1].replace('.html','')
 const scan=page==='simplescan'
 const product=scan?'SimpleScan':'SimplePrint'
 const apps=[
- {name:'SimplePrint',icon:'print',desc:'Preview pages and set up your print job.'},
- {name:'SimpleScan',icon:'scan',desc:'Turn scanned pages into searchable PDFs.',parent:'SimplePrint'}
+ {name:'SimplePrint',icon:'print',shot:'destination',desc:'Preview pages and set up your print job.'},
+ {name:'SimpleScan',icon:'scan',shot:'scan',desc:'Turn scanned pages into searchable PDFs.',parent:'SimplePrint'}
 ]
 const app=apps.find(a=>a.name.toLowerCase()===page)
 const selected=apps.find(a=>a.name.toLowerCase()===new URLSearchParams(location.search).get('app'))
@@ -15,8 +15,8 @@ function intro(title,sub,links=''){
  return '<header class="intro reveal"><h1>'+title+'</h1><p>'+sub+'</p>'+links+'</header>'
 }
 function home(){
- return intro('SimpleSuite Apps','Print and scan on your Mac. One free download.')+'<div class="shelf">'+apps.map(({name,icon,desc,parent})=>
-  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${icon==='scan'?'scan':'destination'}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
+ return intro('SimpleSuite Apps','Free, open-source apps for macOS.')+'<div class="shelf">'+apps.map(({name,icon,shot,desc,parent})=>
+  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${shot}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
 }
 const tours={
  simpleprint:[
@@ -53,6 +53,15 @@ const tours={
   ]]
  ]
 }
+function walkthrough(){
+ if(page!=='simpleprint')return ''
+ return `<section class="film" aria-labelledby="film-title">
+  <div><h2 id="film-title">From ⌘P to the final preview</h2>
+  <a href="/SimplePrint.gif" download>Download GIF ↓</a></div>
+  <p id="film-description">Watch a four-page travel guide go through SimplePrint. Skip the blank page, check the remaining pages and send the job to your printer.</p>
+  <video aria-label="SimplePrint walkthrough" aria-describedby="film-description" controls playsinline muted preload="none" width="930" height="428" poster="/demo.webp" src="/demo.mp4"></video>
+ </section>`
+}
 function detail(){
  const chapters=tours[page]
  const links=chapters.map(([title],i)=>`<a href="#chapter-${i}">${title} ↓</a>`).join('')
@@ -66,7 +75,7 @@ function detail(){
     <figcaption><h3>${heading}</h3><p>${copy}</p></figcaption>
    </figure>`).join('')}</div></section>`).join('')
  return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Install SimplePrint to use SimpleScan. Both apps come in one download.':'Preview your pages, choose a printer and check how much paper you’ll use.','<div class="buttons">'+button+source+'</div>')+
-  '<div class="chapters">'+links+'</div>'+sections+
+  '<div class="chapters">'+links+'</div>'+walkthrough()+sections+
   '<p class="note">Original screenshots with private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
 }
 function install(){

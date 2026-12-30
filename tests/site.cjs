@@ -23,6 +23,7 @@ const assert = require('node:assert/strict')
         assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),path+' at '+width)
         if(!path || path==='changelog') {
           assert.equal(await page.locator('a[href*="changelog"]').count(),0)
+          assert.doesNotMatch(await page.locator('main').innerText(),/one (free )?download/i)
           assert.equal(await page.locator('.shot img').count(),2)
           assert(await page.evaluate(()=>[...document.querySelectorAll(".shot img")].every(img=>img.width<=img.parentElement.clientWidth+1)))
           assert(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0)))
@@ -31,6 +32,15 @@ const assert = require('node:assert/strict')
             await page.screenshot({path:'/tmp/'+width+'.png',fullPage:true})
           }
         }
+        if(path==='simpleprint') {
+          const film=page.locator('.film video')
+          assert(await film.evaluate(v=>v.paused && v.controls && !v.autoplay && v.preload==='none'))
+          assert.equal(await page.locator('.film a').getAttribute('href'),'/SimplePrint.gif')
+          if(width===1280) {
+            await film.evaluate(async v=>{await v.play();v.pause()})
+            assert(await film.evaluate(v=>v.duration>32 && v.videoWidth===930))
+          }
+        } else assert.equal(await page.locator('video').count(),0)
         if(path.startsWith('simple')) {
           assert.equal(await page.locator('a.pill').first().getAttribute('href'),'/install?app='+path)
           assert.equal(await page.getByText('Changelog').getAttribute('href'),'/changelog?app='+path)

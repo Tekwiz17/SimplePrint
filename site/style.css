@@ -55,3 +55,12 @@ body:has(.viewer[open]){overflow:hidden}
 .viewer p{color:#525962;max-width:700px}
 :focus-visible{outline:3px solid #1864cc;outline-offset:3px}
 @media(max-width:520px){.viewer{padding:12px 12px 18px}.viewerbar{gap:6px;font-size:13px}.viewerbar button{width:39px;height:39px}.viewer h3{font-size:20px}.viewer p{font-size:15px}.viewer img{height:72vw}}
+
+.film{max-width:930px;margin:48px auto 12px}
+.film>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
+.film h2{font-size:clamp(25px,3vw,36px);letter-spacing:-.055em;line-height:1.15}
+.film a{color:#1252b2;font-size:15px;font-weight:500}
+.film a:hover{text-decoration:underline}
+.film p{margin:12px 0 22px;color:#515964;max-width:630px;line-height:1.5}
+.film video{display:block;width:100%;height:auto;aspect-ratio:930/428;border-radius:16px;background:#202020;box-shadow:0 14px 36px -16px #14274655}
+@media(max-width:520px){.film{margin-top:34px}.film video{border-radius:9px}}

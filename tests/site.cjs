@@ -1,2 +1,50 @@
-const {chromium}=require('playwright-core'),fs=require('fs');
-(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});const p=await b.newPage();p.on('pageerror',e=>console.log(e));await p.route('**/*',route=>{let u=new URL(route.request().url());if(u.hostname!='local')return route.abort();let file=u.pathname.slice(1)||'index';if(!file.includes('.'))file+='.html';return route.fulfill({path:file})});for(const width of [1280,375]){await p.setViewportSize({width,height:850});for(const path of ['','simpleprint','simplescan','install','changelog']){await p.goto('http://local/'+path);await p.waitForTimeout(100);if(await p.evaluate(()=>document.body.scrollWidth>innerWidth))throw Error('overflow '+path);if(!path){await p.waitForTimeout(720);await p.screenshot({path:'/tmp/'+width+'.png'})}if(path==='simpleprint'){await p.getByText('Two-sided').click();if(!/4 sheets|1 page added/.test(await p.locator('output').innerText()))throw Error('bad output')}if(path==='simplescan'){for(const x of ['Scan page','Crop','Rotate','Add page'])await p.getByText(x,{exact:true}).click({timeout:3500});if(!/4 sheets|1 page added/.test(await p.locator('output').innerText()))throw Error('bad output')}}}await b.close();console.log('Desktop and mobile preview tests passed')})()
+const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
+;(async () => {
+  const browser = await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']})
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.route('**/*', route => {
+      const u = new URL(route.request().url())
+      if (u.hostname !== 'local') return route.abort()
+      let file = u.pathname.slice(1) || 'index'
+      if (!file.includes('.')) file += '.html'
+      return route.fulfill({path:file})
+    })
+    for (const width of [1280,375,320]) {
+      await page.setViewportSize({width,height:850})
+      await page.emulateMedia({reducedMotion:width===320?'reduce':'no-preference'})
+      for (const path of ['','simpleprint','simplescan','install?app=simplescan','changelog','changelog?app=simpleprint','changelog?app=simplescan']) {
+        await page.goto('http://local/'+path)
+        if(path.startsWith('changelog?')) await page.locator('.entry li').first().waitFor()
+        assert.equal(await page.title(),'SimpleSuite Apps')
+        assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),path+' at '+width)
+        if(!path || path==='changelog') {
+          assert.equal(await page.locator('a[href*="changelog"]').count(),0)
+          assert.equal(await page.locator('.shot img').count(),2)
+          assert(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0)))
+          if(!path) {
+            await page.waitForTimeout(750)
+            await page.screenshot({path:'/tmp/'+width+'.png',fullPage:true})
+          }
+        }
+        if(path.startsWith('simple')) {
+          assert.equal(await page.locator('a.pill').getAttribute('href'),'/install?app='+path)
+          assert.equal(await page.getByText('Changelog').getAttribute('href'),'/changelog?app='+path)
+        }
+        if(path==='simpleprint') {
+          await page.getByText('Two-sided').click()
+          assert.match(await page.locator('output').innerText(),/4 sheets/)
+        }
+        if(path==='simplescan') {
+          for(const x of ['Scan page','Crop','Rotate','Add page']) await page.getByText(x,{exact:true}).click({timeout:5500})
+          assert.match(await page.locator('output').innerText(),/1 page added/)
+        }
+        if(path.startsWith('install')) assert.equal(await page.locator('h1').innerText(),'Install SimplePrint')
+      }
+    }
+    assert.deepEqual(errors,[])
+  } finally { await browser.close() }
+})()

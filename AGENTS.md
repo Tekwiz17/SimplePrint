@@ -1,6 +1,6 @@
 # Working on SimpleSuite
 
-Read README.md, GUIDE.md and CONTRIBUTING.md first. Inspect main and the working tree. Preserve unrelated edits. Work on a branch and open a PR unless the maintainer explicitly requests a direct release.
+Read README.md, GUIDE.md and CONTRIBUTING.md first. Inspect main and the working tree. Preserve unrelated edits. For maintainer-directed work, push finished changes directly to main. Recheck main before pushing, preserve concurrent edits and verify GitHub Actions. Do not leave finished work on another branch or in an open PR.
 
 - SimplePrint starts in main.swift. Keep the CUPS receiver on loopback port 49371. Never log document contents. Keep display names separate from CUPS IDs.
 - SimpleScan starts in SimpleScan.swift. Keep shared queue code in PrinterQueues.swift compatible with both targets. Update build.sh when adding Swift files.

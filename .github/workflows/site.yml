@@ -8,21 +8,6 @@ permissions:
   contents: read
   statuses: write
 jobs:
-  retire-merged-receiver-branch:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Tekwiz17/SimplePrint'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: |
-          ref=refs/heads/security/receiver-activation
-          tip=1613d89119d125d1ba62e1f05bdf51bfdd52604c
-          git merge-base --is-ancestor "$tip" HEAD
-          git push --force-with-lease="$ref:$tip" origin ":$ref"
-
   previews:
     runs-on: ubuntu-latest
     timeout-minutes: 5

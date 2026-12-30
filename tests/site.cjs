@@ -24,6 +24,7 @@ const assert = require('node:assert/strict')
         if(!path || path==='changelog') {
           assert.equal(await page.locator('a[href*="changelog"]').count(),0)
           assert.equal(await page.locator('.shot img').count(),2)
+          assert(await page.evaluate(()=>[...document.querySelectorAll(".shot img")].every(img=>img.width<=img.parentElement.clientWidth+1)))
           assert(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0)))
           if(!path) {
             await page.waitForTimeout(750)
@@ -41,8 +42,9 @@ const assert = require('node:assert/strict')
             const pictures = [...document.querySelectorAll('figure img')]
             for (const img of pictures) img.loading='eager'
             await Promise.all(pictures.map(img=>img.decode()))
-            return pictures.every(img=>img.naturalWidth>0 && img.closest('figure').querySelector('figcaption p').textContent.length>20)
+            return pictures.every(img=>img.naturalWidth>0 && img.width>120 && img.width<=img.parentElement.clientWidth && img.height<=img.parentElement.clientHeight && img.closest('figure').querySelector('figcaption p').textContent.length>20)
           }))
+          if(width===1280) { await page.waitForTimeout(750); await page.screenshot({path:"/tmp/"+path+".png"}) }
         }
         if(path.startsWith('install')) assert.equal(await page.locator('h1').innerText(),'Install SimplePrint')
       }

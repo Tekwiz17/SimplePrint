@@ -29,6 +29,8 @@ jobs:
           path: |
             /tmp/1280.png
             /tmp/375.png
+            /tmp/simpleprint.png
+            /tmp/simplescan.png
 
 
       - name: Report website checks

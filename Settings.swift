@@ -228,10 +228,7 @@ struct SettingsPane:View {
                 Text("Black & white").tag(true)
                 Text("Color").tag(false)
             }
-            Picker("Paper size",selection:$paper) {
-                Text("US Letter").tag("Letter")
-                Text("A4").tag("A4")
-            }
+            PaperPicker(paper:$paper)
             Toggle("Two-sided",isOn:$duplex).toggleStyle(.switch)
             }
             Section {

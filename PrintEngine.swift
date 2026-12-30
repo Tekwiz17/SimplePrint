@@ -137,7 +137,8 @@ struct Format: Equatable {
     func render(_ doc:PDFDocument, clipped:((Int)->Void)? = nil) -> Data? {
         let ids = selection(doc)
         guard !ids.isEmpty else { return nil }
-        let size = paper == "Letter" ? CGSize(width:612,height:792) : CGSize(width:595,height:842)
+        guard let stock = PaperStock.find(paper), stock.fits(margins,landscape:landscape) else { return nil }
+        let size = stock.size
         var rect = CGRect(origin:.zero,size:landscape ? CGSize(width:size.height,height:size.width) : size)
         let data = NSMutableData()
         guard let sink = CGDataConsumer(data:data as CFMutableData),
@@ -211,7 +212,7 @@ extension Format {
     static func preferred(_ defaults:UserDefaults = .standard) -> Format {
         var f = Format()
         f.mono = defaults.bool(forKey:"mono")
-        if defaults.string(forKey:"paper") == "A4" { f.paper = "A4" }
+        if let name = defaults.string(forKey:"paper"), PaperStock.find(name) != nil { f.paper = name }
         return f
     }
 }

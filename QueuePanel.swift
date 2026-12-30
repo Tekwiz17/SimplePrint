@@ -46,10 +46,14 @@ extension Printer {
 enum TestSheet {
     static func make(_ paper:String) throws -> Data {
         let data = NSMutableData()
-        var rect = paper == "A4" ? CGRect(x:0,y:0,width:595,height:842) : CGRect(x:0,y:0,width:612,height:792)
+        guard let stock = PaperStock.find(paper) else { throw Failure("Choose a paper size.") }
+        var rect = CGRect(origin:.zero,size:stock.size)
         guard let sink = CGDataConsumer(data:data as CFMutableData),
               let ctx = CGContext(consumer:sink,mediaBox:&rect,nil) else { throw Failure("Couldn’t create the test page.") }
         ctx.beginPDFPage(nil)
+        let zoom = min(rect.width/612,rect.height/792)
+        ctx.translateBy(x:(rect.width-612*zoom)/2,y:(rect.height-792*zoom)/2)
+        ctx.scaleBy(x:zoom,y:zoom)
         func line(_ text:String,_ y:CGFloat,_ size:CGFloat) {
             ctx.textPosition = CGPoint(x:48,y:y)
             let font = CTFontCreateWithName("Helvetica" as CFString,size,nil)
@@ -57,7 +61,7 @@ enum TestSheet {
             CTLineDraw(CTLineCreateWithAttributedString(string),ctx)
         }
         line("SimplePrint",705,26)
-        line("Printer test   /   " + (paper == "A4" ? "A4" : "US Letter"),678,12)
+        line("Printer test   /   " + stock.title,678,12)
         line("Color and gray",608,15)
         for (i,color) in [(0.0,0.65,0.88),(0.9,0.0,0.44),(1.0,0.85,0.0),(0.0,0.0,0.0)].enumerated() {
             ctx.setFillColor(red:color.0,green:color.1,blue:color.2,alpha:1)
@@ -151,7 +155,7 @@ struct QueuePanel:View {
     }
     func perform(_ job:QueueItem?,_ cancel:Bool) {
         let id = queue.id
-        let size = paper == "A4" ? "A4" : "Letter"
+        let size = paper
         let original = queue.address
         busy = true
         message = ""
@@ -168,7 +172,8 @@ struct QueuePanel:View {
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                     try TestSheet.make(size).write(to:url,options:.withoutOverwriting)
                     defer { try? FileManager.default.removeItem(at:url) }
-                    try run("/usr/bin/lp",["-d",id,"-n","1","-t","SimplePrint test","-o","media="+size,"-o","sides=one-sided","-o","print-color-mode=color",url.path])
+                    let token = try PaperStock.media(size,(try? DeviceOption.read(id)) ?? [])
+                    try run("/usr/bin/lp",["-d",id,"-n","1","-t","SimplePrint test","-o","media="+token,"-o","sides=one-sided","-o","print-color-mode=color",url.path])
                 }
                 DispatchQueue.main.async { message = job == nil ? "Test page submitted." : "Queue updated."; busy = false; revision = UUID() }
             } catch {

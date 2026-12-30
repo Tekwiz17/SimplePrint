@@ -71,11 +71,11 @@ For a paused queue or one rejecting jobs, **Resume Queue** asks before enabling 
 
 Open **My Printers → Manage Queue & Test Page**. The list refreshes every three seconds while open and shows only your active jobs. Hold a waiting job or release a held one. Cancel targets a single job and asks for confirmation. Pages already sent to the printer may still print.
 
-**Print test page** asks before sending one sheet with color patches, grayscale, fine lines and text. It uses your default Letter or A4 setting. This is a general print check, not a manufacturer nozzle test. Status depends on the queue and printer driver.
+**Print test page** asks before sending one sheet with color patches, grayscale, fine lines and text. It scales to your default paper size. This is a general print check, not a manufacturer nozzle test. Status depends on the queue and printer driver.
 
 ## Printer-specific options
 
-Open Advanced after choosing a destination. SimplePrint reads the installed queue’s supported paper types, paper sources, output trays, resolution, toner saving and driver quality. Only recognized controls with multiple choices appear. A default leaves the choice to the driver. Settings apply to this job only and clear when you switch printers. The driver determines which combinations work.
+Open Advanced after choosing a destination. SimplePrint reads the installed queue’s supported paper types, paper sources, output trays, resolution, toner saving and driver quality. Tray choices stay with each destination for the current job. Quick Print uses the printer’s default tray. The driver determines which combinations work.
 
 In Add Printer, network queues default to IPP Everywhere. USB preselects a single installed model match. Choose Installed Model lets you search drivers on this Mac for USB, discovered network printers or manual IP addresses. Check the model before confirming.
 
@@ -122,7 +122,8 @@ Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include o
 
 ### Advanced
 
-- **Paper** supports US Letter and A4.
+- **Paper size** includes Letter, Legal, Tabloid, Executive, Statement, A3–A6, ISO and JIS B5, 4 × 6, 5 × 7, 8 × 10, and #10, DL and C5 envelopes. Dimensions appear below the picker. When the driver lists recognized sizes, other catalog sizes are grouped for PDF export only.
+- **Paper tray** selects where the printer draws paper. Printer default leaves the choice to the driver. The menu only lists sources the selected queue reports. The output tray controls where finished sheets land.
 - **Pages per sheet** places 1, 2, 4, 6, 9 or 16 pages on each printed side. Two-sided printing doubles the capacity.
 - **Scale** adjusts each page from 10% to 200% of its fitted size. Fit restores 100%. Enlarging can crop content.
 - **Quality** offers printer default, draft, normal and high.

@@ -383,7 +383,7 @@ struct Job: View {
                 } else if rendered != layout {
                     ProgressView("Preparing preview…")
                 } else {
-                    Text(format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
+                    Text(PaperStock.find(format.paper)?.fits(format.margins,landscape:format.landscape) != true ? "Reduce the margins or choose larger paper in Advanced." : format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
                         .foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -501,6 +501,11 @@ struct Job: View {
     @State var quality = 0
     @State var collate = true
     var duplex:String { flip.sides(twoSided:twoSided,landscape:format.landscape) }
+    @State private var reportedSizes = [String:Set<String>]()
+    private var pdfOnly:Bool {
+        guard let sizes = reportedSizes[name], !sizes.isEmpty else { return false }
+        return !sizes.contains(format.paper)
+    }
     @State var expanded = false
     @State var result:PDFDocument?
     @State var error = ""
@@ -568,7 +573,7 @@ struct Job: View {
                             HStack {
                                 Text("Advanced").fontWeight(.medium)
                                 Spacer()
-                                Text((format.paper == "Letter" ? "Letter" : format.paper) + " · " + String(Int(format.scale)) + "%")
+                                Text((PaperStock.find(format.paper)?.title ?? format.paper) + " · " + String(Int(format.scale)) + "%")
                                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                                 Image(systemName:"chevron.right").foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -581,7 +586,9 @@ struct Job: View {
                     }.padding(4)
                 }
                 Divider()
-                if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
+                if pdfOnly && error.isEmpty {
+                    Text("This size is available for PDF export. Choose a listed size in Advanced to print.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                } else if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
                 HStack {
                     let count = format.selection(source).count
                     let total = count * copies
@@ -598,7 +605,7 @@ struct Job: View {
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
                     Button(busy ? (exporting ? "Saving…" : "Sending…") : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(scanning || !ready || copies == 0 || rendered != layout || result == nil)
+                        .disabled(scanning || !ready || pdfOnly || copies == 0 || rendered != layout || result == nil)
                         .overlay { if selected?.offline == true { Color.clear.contentShape(Rectangle()).help("Printer is offline") } }
                         .help(selected?.offline == true ? "Printer is offline" : "Print")
                 }.controlSize(.regular)
@@ -618,6 +625,7 @@ struct Job: View {
                  }
              }
          }
+        .onChange(of:format.paper) { _,_ in error = "" }
         .task(id:layout) {
             let plan = layout
             let input = bytes
@@ -654,9 +662,12 @@ struct Job: View {
                 Text("Short edge").tag(FlipEdge.short)
             }
             }
-            Picker("Paper",selection:$format.paper) {
-                Text("US Letter").tag("Letter")
-                Text("A4").tag("A4")
+            if name.isEmpty {
+                PaperPicker(paper:$format.paper,landscape:format.landscape)
+            } else {
+                DeviceControls(queue:name,paper:$format.paper,landscape:format.landscape,selections:$selections,quality:$quality) { queue,sizes in
+                    reportedSizes[queue] = sizes
+                }.id(name)
             }
             MarginEditor(margins:$format.margins)
             Picker("Pages per sheet",selection:$format.perSheet) {
@@ -679,9 +690,6 @@ struct Job: View {
                 if value != 0 {
                     selections = selections.filter { !["Resolution","Driver quality"].contains(DeviceOption.labels[$0.key.lowercased()] ?? "") }
                 }
-            }
-            if !name.isEmpty {
-                DeviceControls(queue:name,selections:$selections,quality:$quality).id(name)
             }
             Toggle("Reverse page order",isOn:$format.reverse)
             if copies > 1 { Toggle("Collate copies",isOn:$collate) }
@@ -717,7 +725,7 @@ struct Job: View {
         let quality = chosen.quality
         let input = bytes
         let rememberJob = UserDefaults.standard.bool(forKey:"remember")
-        var args = ["-d",queue,"-n",String(copies),"-o","media="+format.paper,"-o","sides="+duplex,
+        var args = ["-d",queue,"-n",String(copies),"-o","sides="+duplex,
                     "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
                     "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
         if quality != 0 { args += ["-o","print-quality="+String(quality)] }
@@ -732,7 +740,9 @@ struct Job: View {
                 if quick != nil {
                     data = try quickPrintPDF(input,format:format)
                 } else { data = existing }
-                let additional = selectedOptions.isEmpty ? [] : try DeviceOption.arguments(selectedOptions,from:DeviceOption.read(queue))
+                let driver = (try? DeviceOption.read(queue)) ?? []
+                let media = try PaperStock.media(format.paper,driver)
+                let additional = ["-o","media="+media] + (try DeviceOption.arguments(selectedOptions,from:driver))
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }

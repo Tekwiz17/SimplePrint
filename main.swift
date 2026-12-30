@@ -359,6 +359,32 @@ if CommandLine.arguments.contains("--test") {
     manual.edits.overrides[0] = false
     checkTest(school.applying(to:manual).selection(doc) == [1])
     checkTest(school.applying(to:Format()).selection(doc) == [0,1])
+    let feeds = DeviceOption.parse("PageSize/Media Size: *Letter iso_a4_210x297mm 4x6 Custom.WIDTHxHEIGHT\nInputSlot/Source: *Auto Tray1 RearFeed\nOutputBin/Output: *Top Lower")
+    checkTest((try? PaperStock.media("A4",feeds)) == "iso_a4_210x297mm")
+    checkTest((try? PaperStock.media("Legal",feeds)) == nil)
+    checkTest((try? PaperStock.media("A5",[])) == "A5")
+    checkTest((try? DeviceOption.arguments(["InputSlot":"Tray1"],from:feeds)) == ["-o","InputSlot=Tray1"])
+    checkTest((try? DeviceOption.arguments(["InputSlot":"Lower"],from:feeds)) == nil)
+    checkTest(DeviceOption.display("Tray2") == "Tray 2")
+    checkTest(DeviceOption.parse("media-source/Source: *tray-1").first?.standard == "tray-1")
+    for stock in PaperStock.all {
+        for horizontal in [true,false] {
+            var layout = Format()
+            layout.paper = stock.id
+            layout.landscape = horizontal
+            layout.perSheet = 2
+            checkTest(PrintStyle(layout,duplex:false).valid)
+            let sample = PDFDocument(data:layout.render(testDoc)!)!
+            let expected = horizontal ? CGSize(width:stock.size.height,height:stock.size.width) : stock.size
+            checkTest(sample.pageCount == 1 && sample.page(at:0)!.bounds(for:.mediaBox).size == expected)
+        }
+    }
+    var tiny = Format()
+    tiny.paper = "4x6"
+    tiny.margins.left = 2
+    tiny.margins.right = 2
+    checkTest(tiny.render(testDoc) == nil && !PrintStyle(tiny,duplex:false).valid)
+    print("Paper sizes, orientation, tray validation and margin checks passed")
     var geometry = Format()
     geometry.margins = SheetInsets(top:1,bottom:0.5,left:0.25,right:0.75)
     checkTest(geometry.margins.inside(CGRect(x:0,y:0,width:612,height:792)) == CGRect(x:18,y:36,width:540,height:684))

@@ -19,7 +19,7 @@ struct PrintStyle:Codable,Equatable {
         self.edge = edge.rawValue; self.quality = quality
     }
     var valid:Bool {
-        (margins?.valid ?? true) && ["Letter","A4"].contains(paper) && [1,2,4,6,9,16].contains(perSheet) &&
+        PaperStock.find(paper)?.fits(margins ?? SheetInsets(),landscape:landscape) == true && [1,2,4,6,9,16].contains(perSheet) &&
         (10...200).contains(scale) && [0,3,4,5].contains(quality) && FlipEdge(rawValue:edge) != nil
     }
     func applying(to source:Format) -> Format {
@@ -30,7 +30,7 @@ struct PrintStyle:Codable,Equatable {
         return result
     }
     var summary:String {
-        var parts = [paper,landscape ? "Landscape" : "Portrait",mono ? "B&W" : "Color",duplex ? "Two-sided" : "One-sided"]
+        var parts = [PaperStock.find(paper)?.title ?? paper,landscape ? "Landscape" : "Portrait",mono ? "B&W" : "Color",duplex ? "Two-sided" : "One-sided"]
         if margins != nil { parts.append("Margins") }
         if perSheet > 1 { parts.append("\(perSheet) per side") }
         if scale != 100 { parts.append("\(Int(scale))%") }
@@ -183,10 +183,7 @@ private struct PresetComposer:View {
                     ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !layout.mono },set:{layout.mono = !$0}))
                     ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$duplex)
                     Toggle("Save ink",isOn:$layout.economy)
-                    Picker("Paper",selection:$layout.paper) {
-                        Text("US Letter").tag("Letter")
-                        Text("A4").tag("A4")
-                    }
+                    PaperPicker(paper:$layout.paper,landscape:layout.landscape)
                 }
                 DisclosureGroup("Advanced") {
                     if duplex {

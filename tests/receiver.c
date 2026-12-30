@@ -27,8 +27,12 @@ int main(void) {
     int ui=sp_channel(1),sender=sp_channel(0);
     assert(ui>=0 && sender>=0);
     int recipient=accept(ui,NULL,NULL);
-    assert(sender>=0 && recipient>=0 && sp_transfer(sender,job)==0);
+    assert(recipient>=0);
+    pid_t tx=fork();
+    assert(tx>=0);
+    if (!tx) _exit(sp_transfer(sender,job)==0 ? 0 : 1);
     int transferred=sp_transfer(recipient,-1);
+    int status; assert(waitpid(tx,&status,0)==tx && status==0);
     assert(transferred>=0 && sp_authorized(transferred));
     // Exercise the kernel ownership path using different real accounts.
     if (getenv("GITHUB_ACTIONS")) {

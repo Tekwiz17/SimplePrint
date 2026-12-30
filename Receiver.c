@@ -186,12 +186,15 @@ int sp_transfer(int sock,int job) {
     if (job>=0) {
         c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_RIGHTS; c->cmsg_len=CMSG_LEN(sizeof(int));
         memcpy(CMSG_DATA(c),&job,sizeof(job));
-        return sendmsg(sock,&msg,0)==1 ? 0 : -1;
+        if (sendmsg(sock,&msg,0)!=1) return -1;
+        // Keep the sender's reference alive until the other process has the FD.
+        return recv(sock,&marker,1,0)==1 && marker=='A' ? 0 : -1;
     }
     if (recvmsg(sock,&msg,0)!=1 || !(c=CMSG_FIRSTHDR(&msg)) ||
         c->cmsg_type!=SCM_RIGHTS || c->cmsg_level!=SOL_SOCKET || c->cmsg_len!=CMSG_LEN(sizeof(int))) return -1;
     memcpy(&job,CMSG_DATA(c),sizeof(job));
     struct sockaddr_in local;
     if (!endpoint(job,&local)) { close(job); return -1; }
+    if (send(sock,"A",1,0)!=1) { close(job); return -1; }
     return job;
 }

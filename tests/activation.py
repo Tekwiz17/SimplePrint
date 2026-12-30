@@ -27,13 +27,19 @@ with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as ui:
     try:
         # Imitate the queue closing immediately, including cold activation.
         with socket.create_connection(("127.0.0.1",49371)) as peer:
+            port = peer.getsockname()[1]
             peer.sendall(b"cold")
         with ui.accept()[0] as control:
             control.settimeout(5)
             msg, ancillary, flags, addr = control.recvmsg(1, socket.CMSG_SPACE(4))
             assert msg == b"P" and ancillary[0][:2] == (socket.SOL_SOCKET,socket.SCM_RIGHTS)
             with socket.socket(fileno=array.array("i",ancillary[0][2])[0]) as job:
-                assert job.recv(4) == b"cold"
+                print(job.getsockname(),job.getpeername(),port,flush=True)
+                assert job.getpeername()[1] == port
+                control.sendall(b"A")
+                job.settimeout(5)
+                data = job.recv(4, socket.MSG_WAITALL)
+                assert data == b"cold", repr(data)
         print("Cold launch and descriptor transfer passed")
     finally:
         subprocess.run(["launchctl", "bootout", domain+"/"+label], check=True)

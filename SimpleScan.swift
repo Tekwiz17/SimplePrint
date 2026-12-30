@@ -143,7 +143,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     }
     static func matches(_ printer:Printer,_ label:String) -> Bool {
         let scanner = key(label)
-        return !scanner.isEmpty && [printer.name,printer.id,printer.options["printer-make-and-model"] ?? ""]
+        return !scanner.isEmpty && [printer.originalName,printer.name,printer.id,printer.options["printer-make-and-model"] ?? ""]
             .contains { key($0) == scanner }
     }
     func candidates(_ p:Printer) -> [ICScannerDevice] {
@@ -154,7 +154,10 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     }
     func label(_ scanner:ICScannerDevice) -> String {
         let name = scanner.name ?? "Scanner"
-        if String(describing:scanner.transportType).lowercased().contains("usb") { return name+" · USB" }
+        if String(describing:scanner.transportType).lowercased().contains("usb") {
+            let matches = queues.filter { $0.connection == "USB" && Studio.matches($0,name) }
+            return (matches.count == 1 ? matches[0].name : name)+" · USB"
+        }
         let linked = queues.filter { p in
             guard p.connection != "USB" else { return false }
             let found = candidates(p)
@@ -523,3 +526,4 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         Window("SimpleScan",id:"scan") { Workspace(model:delegate.studio) }
     }
 }
+

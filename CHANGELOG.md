@@ -1,5 +1,5 @@
-- Switch between USB and wireless in the printer picker. Disconnected routes explain how to reconnect.
-- Choose a preferred printer and rename it inside SimplePrint without changing macOS queues.
-- Retry temporary port conflicts at startup and explain how to recover when the print receiver is unavailable.
-- Explore SimplePrint and SimpleScan on the new SimpleSuite website.
-- See a full document and scan line in SimpleScan with reduced-motion support.
+- SimplePrint detects running copies from old update folders and asks before quitting them to free the print receiver.
+- Updates now replace the app in place without keeping a launchable backup. Duplicate launches share one receiver.
+- Merged printers share a custom name across USB and wireless. The connection switch takes up less space.
+- SimpleScan uses matched printer names in more scanner views and gives long labels room to wrap.
+- The scan line now loops while the document is visible and respects Reduce Motion.

@@ -32,7 +32,7 @@ struct ScanDesk:View {
             model.device = device
             saved = item.id
         case .direct(let p): direct.select(p,name:item.title)
-        case .vendor(let v): direct.pick(v)
+        case .vendor(let v): direct.pick(v,name:item.title)
         }
     }
     private func change() {
@@ -71,7 +71,7 @@ struct ScanDesk:View {
             } else {
                 HStack(spacing:24) {
                     VStack(spacing:6) {
-                        Platen(active:direct.busy || (!connected && checking),color:!connected || ["RGB24","Default"].contains(direct.color))
+                        Platen(active:true,color:!connected || ["RGB24","Default"].contains(direct.color))
                             .frame(maxWidth:360,maxHeight:334)
                         if direct.connected {
                             Text(direct.busy ? "Scanning…" : (direct.profile?.feeder == true ? "Load the document feeder" : direct.vendor != nil ? "Place your document in the scanner" : "Place your document face down"))
@@ -81,7 +81,7 @@ struct ScanDesk:View {
                     }.frame(maxWidth:.infinity)
                     VStack(alignment:.leading,spacing:17) {
                         if direct.connected { controls } else { setup }
-                    }.padding(24).frame(width:365,alignment:.leading).glassPanel(26)
+                    }.padding(24).frame(width:392,alignment:.leading).glassPanel(26)
                 .accessibilityElement(children:.contain)
                 }.padding(.horizontal,32).padding(.vertical,20)
             }
@@ -128,11 +128,11 @@ struct ScanDesk:View {
         HStack {
             PrinterArt(printer:pair.first)
             VStack(alignment:.leading) {
-                Text(pair[0].name).fontWeight(.medium).lineLimit(1)
+                Text(pair[0].name).fontWeight(.medium).fixedSize(horizontal:false,vertical:true)
                 HStack {
                     ForEach(pair) { p in
                         let choice = choices.first { $0.matchesQueue(p) }
-                        Button(p.connection) {
+                        Button(p.connection == "Network" ? "Wireless" : p.connection) {
                             if let choice { choose(choice) } else { setupPrinter(p) }
                         }.help(choice == nil ? "Set up "+p.connection : "Connect via "+p.connection)
                     }
@@ -169,8 +169,8 @@ struct ScanDesk:View {
                                 HStack(spacing:12) {
                                     PrinterArt(printer:model.queues.first { $0.name == item.title })
                                     VStack(alignment:.leading,spacing:3) {
-                                        Text(item.title).fontWeight(.medium).lineLimit(2)
-                                        Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                        Text(item.title).fontWeight(.medium).fixedSize(horizontal:false,vertical:true)
+                                        Text(item.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                                     }
                                     Spacer()
                                     Image(systemName:"chevron.right").foregroundStyle(.secondary)
@@ -186,12 +186,12 @@ struct ScanDesk:View {
                                     HStack(spacing:10) {
                                         PrinterArt(printer:printer)
                                         VStack(alignment:.leading,spacing:3) {
-                                            Text(printer.name).lineLimit(1)
+                                            Text(printer.name).fixedSize(horizontal:false,vertical:true)
                                             Text(printer.connection+" · Check scan support").font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
                                         Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                                    }.padding(.horizontal,10).frame(height:60).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+                                    }.padding(.horizontal,10).frame(minHeight:60).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
                                 }.buttonStyle(.plain).help("Set up scanning for "+printer.name)
                             }
                         }
@@ -199,7 +199,7 @@ struct ScanDesk:View {
                 }.frame(height:min(255,CGFloat(options.count+remaining.count+pairs.count)*74+48))
             }
             if model.networkBlocked && !model.queues.isEmpty { Text("Allow Local Network access in System Settings.").font(.callout) }
-            if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout).lineLimit(3) }
+            if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout).fixedSize(horizontal:false,vertical:true) }
             Toggle("Auto-connect",isOn:$automatic).toggleStyle(.switch).frame(maxWidth:.infinity,alignment:.leading)
                 .help("Reconnect to your last scanner. On first use, select the only scanner found.")
             Divider()
@@ -226,7 +226,7 @@ struct ScanDesk:View {
             Button("Change",action:change).buttonStyle(.link).disabled(direct.busy)
         }
         VStack(alignment:.leading,spacing:5) {
-            Text(direct.displayName).font(.system(size:23,weight:.semibold,design:.rounded)).lineLimit(2)
+            Text(direct.displayName).font(.system(size:22,weight:.semibold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
             Text([family,direct.profile.map { $0.feeder ? "Document feeder" : "Flatbed" }].compactMap { $0 }.joined(separator:" · ")).foregroundStyle(.secondary)
         }
         Divider()
@@ -344,3 +344,4 @@ struct ManualScanner:View {
         .onChange(of:direct.connected) { _,ready in if ready { printer?.markSetup(direct.profile?.link.id ?? direct.vendor?.id ?? ""); dismiss() } }
     }
 }
+

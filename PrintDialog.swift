@@ -82,14 +82,14 @@ struct RouteSwitch:View {
                 let active = option?.id == selected
                 ZStack {
                     Button { if let option, ready { choose(option) } } label: {
-                        Text(label).font(.callout).lineLimit(1).frame(width:68,height:28)
+                        Text(label).font(.callout).lineLimit(1).frame(width:64,height:21)
                             .background(active && ready ? Color.accentColor : Color.clear,in:RoundedRectangle(cornerRadius:7))
                             .foregroundStyle(active && ready ? Color.white : Color.primary)
                     }.buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.45)
-                    if !ready { Color.clear.frame(width:68,height:28).contentShape(Rectangle()).help("Connect via "+label+" to select") }
+                    if !ready { Color.clear.frame(width:64,height:21).contentShape(Rectangle()).help("Connect via "+label+" to select") }
                 }.fixedSize()
             }
-        }.padding(3).background(.quaternary,in:RoundedRectangle(cornerRadius:10)).fixedSize()
+        }.padding(2).background(.quaternary,in:RoundedRectangle(cornerRadius:9)).fixedSize()
     }
 }
 
@@ -121,7 +121,7 @@ struct PrinterChoices:View {
                         Button { choose(target) } label: {
                             HStack {
                                 VStack(alignment:.leading) {
-                                    Text(target.name).lineLimit(1).help(target.originalName)
+                                    Text(target.name).lineLimit(1).help(target.name)
                                     Text(target.route+" · "+target.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
@@ -801,4 +801,5 @@ struct Job: View {
         }
     }
 }
+
 

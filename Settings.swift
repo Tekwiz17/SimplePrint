@@ -348,7 +348,13 @@ struct SettingsPane:View {
     }
     func pair(_ printer:Printer,_ enabled:Bool) {
         guard let other = printer.candidate(list) else { return }
-        if enabled { printer.rememberPair(other); other.rememberPair(printer) }
+        if enabled {
+            printer.rememberPair(other); other.rememberPair(printer)
+            let prefs = UserDefaults.standard
+            if let label = prefs.string(forKey:"alias."+printer.id) ?? prefs.string(forKey:"alias."+other.id) {
+                for id in [printer.id,other.id] { prefs.set(label,forKey:"alias."+id) }
+            }
+        }
         else {
             UserDefaults.standard.removeObject(forKey:printer.pairStorage)
             UserDefaults.standard.removeObject(forKey:other.pairStorage)
@@ -403,3 +409,4 @@ struct SettingsPane:View {
         } catch { note = error.localizedDescription }
     }
 }
+

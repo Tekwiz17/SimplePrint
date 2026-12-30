@@ -100,7 +100,7 @@ enum PackageCheck {
     @Published var checked = UserDefaults.standard.object(forKey:"checkedRelease") as? Date
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
     private let session = URLSession(configuration:.ephemeral)
-    nonisolated static func clearPrevious(_ current:String) {
+    static func clearPrevious(_ current:String) {
         let fm = FileManager.default
         guard let support = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask).first,
               let version = ReleaseInfo.parts(current) else { return }
@@ -115,14 +115,17 @@ enum PackageCheck {
                   plist["CFBundleIdentifier"] as? String == "com.tekwiz17.SimplePrint",
                   plist["CFBundleExecutable"] as? String == "SimplePrint",
                   let v = plist["CFBundleShortVersionString"] as? String,
-                  let parts = ReleaseInfo.parts(v), parts.lexicographicallyPrecedes(version) else { continue }
+                  let parts = ReleaseInfo.parts(v), !version.lexicographicallyPrecedes(parts) else { continue }
+            guard !NSWorkspace.shared.runningApplications.contains(where:{
+                $0.bundleURL?.resolvingSymlinksInPath().path == old.path
+            }) else { continue }
             try? fm.removeItem(at:old)
             _ = rmdir(dir.path)
         }
     }
     func schedule() {
         let current = version
-        DispatchQueue.global(qos:.utility).async { Self.clearPrevious(current) }
+        Self.clearPrevious(current)
         UserDefaults.standard.removeObject(forKey:"lastBackup")
         Task {
             while !Task.isCancelled {
@@ -174,8 +177,7 @@ enum PackageCheck {
                 let (data,response) = try await session.data(from:URL(string:asset.browser_download_url)!)
                 guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https" else { throw Failure("Download failed.") }
                 message = "Verifying download…"
-                let support = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-                let folder = support.appendingPathComponent("SimplePrint/Backups/"+UUID().uuidString)
+                let folder = target.deletingLastPathComponent().appendingPathComponent(".SimplePrint-"+UUID().uuidString+".noindex")
                 try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 staging = folder
                 let staged = try await Task.detached {
@@ -187,7 +189,10 @@ enum PackageCheck {
                 let restart = Process()
                 restart.executableURL = URL(fileURLWithPath:"/bin/sh")
                 restart.arguments = ["-c","while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"","SimplePrint",String(ProcessInfo.processInfo.processIdentifier),target.path]
-                try PackageCheck.swap(target,staged)
+                // Never swap the old executable into a discoverable .app path.
+                let payload = folder.appendingPathComponent("payload")
+                try fm.moveItem(at:staged,to:payload)
+                try PackageCheck.swap(target,payload)
                 staging = nil
                 do {
                     let helper = ScanHelper.destination
@@ -196,7 +201,7 @@ enum PackageCheck {
                     }
                     try restart.run()
                 }
-                catch { try PackageCheck.swap(target,staged); throw error }
+                catch { try PackageCheck.swap(target,payload); staging = folder; throw error }
                 try? fm.removeItem(at:folder)
                 UserDefaults.standard.removeObject(forKey:"releasePending")
                 NSApp.terminate(nil)
@@ -268,3 +273,4 @@ struct UpdatesPane:View {
         }
     }
 }
+

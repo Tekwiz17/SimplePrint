@@ -1,3 +1,4 @@
+import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 import PDFKit
@@ -46,6 +47,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(scanClosed(_:)),name:NSWorkspace.didTerminateApplicationNotification,object:nil)
     }
     @objc private func scanClosed(_ note:Notification) {
+        if let old = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           old.bundleIdentifier == "com.tekwiz17.SimplePrint" {
+            UpdateCenter.clearPrevious(UpdateCenter.shared.version)
+            if receiverStatus == "Unavailable" { try? startReceiver() }
+        }
         guard let process = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               process.bundleIdentifier == ScanHelper.identifier else { return }
         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { ScanHelper.refresh(open:false) }
@@ -87,9 +93,43 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             server.start(queue:.main)
     }
+    // Match only our legacy updater's UUID directories, including unlinked bundles.
+    static func legacyCopy(_ url:URL?) -> Bool {
+        guard let url, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else { return false }
+        let dir = url.standardizedFileURL.deletingLastPathComponent()
+        return url.lastPathComponent == "SimplePrint.app" &&
+            UUID(uuidString:dir.lastPathComponent) != nil &&
+            dir.deletingLastPathComponent().path == support.appendingPathComponent("SimplePrint/Backups").path
+    }
+    private var instanceLock:Int32 = -1
     func applicationDidFinishLaunching(_ notification:Notification) {
-        do { try startReceiver() } catch { alert(error.localizedDescription) }
+        if Self.legacyCopy(Bundle.main.bundleURL) {
+            alert("Open SimplePrint from Applications instead of Backups.")
+            NSApp.terminate(nil)
+            return
+        }
+        let peers = NSRunningApplication.runningApplications(withBundleIdentifier:"com.tekwiz17.SimplePrint")
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }
+        let old = peers.filter { Self.legacyCopy($0.bundleURL) }
+        let lock = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/com.tekwiz17.SimplePrint.lock")
+        instanceLock = Darwin.open(lock.path,O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW,0o600)
+        if instanceLock >= 0 && flock(instanceLock, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK {
+            peers.first(where:{ !Self.legacyCopy($0.bundleURL) })?.activate(options:[])
+            NSApp.terminate(nil)
+            return
+        }
         observeScanner()
+        if !old.isEmpty {
+            let prompt = NSAlert()
+            prompt.messageText = "Quit old copies of SimplePrint?"
+            prompt.informativeText = "An older copy is running from Backups and may be receiving documents. Finish any open print jobs before quitting it."
+            prompt.addButton(withTitle:"Quit Old Copies")
+            prompt.addButton(withTitle:"Keep Running")
+            if prompt.runModal() == .alertFirstButtonReturn {
+                for copy in old { copy.terminate() }
+            }
+        }
+        do { try startReceiver() } catch { alert(error.localizedDescription) }
         standby = prepareJob()
         UpdateCenter.shared.schedule()
         DispatchQueue.main.async { ScanHelper.refresh(open:false) }
@@ -189,6 +229,10 @@ if CommandLine.arguments.contains("--test") {
             exit(1)
         }
     }
+    let backups = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("SimplePrint/Backups")
+    checkTest(App.legacyCopy(backups.appendingPathComponent(UUID().uuidString+"/SimplePrint.app")))
+    checkTest(!App.legacyCopy(backups.appendingPathComponent("Other/SimplePrint.app")))
+    checkTest(!App.legacyCopy(URL(fileURLWithPath:"/Applications/SimplePrint.app")))
     checkTest(usb.name == "Office Printer (USB)" && usb.connection == "USB" && usb.status == "Idle")
     checkTest(lan.name == "Office Printer (WIRELESS)" && lan.connection == "Network" && lan.status == "Low ink or toner")
     checkTest(Printer(id:"alias",options:["device-uri":uri],standard:false).virtual)
@@ -444,3 +488,4 @@ let app = App()
 let application = NSApplication.shared
 application.delegate = app
 application.run()
+

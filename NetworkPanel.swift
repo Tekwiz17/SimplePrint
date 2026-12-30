@@ -122,10 +122,10 @@ final class ScanResolver:NSObject,NetServiceDelegate {
         prefs.set(item.device,forKey:"lastScanDevice")
         message = ""
     }
-    func pick(_ item:VendorScan) {
+    func pick(_ item:VendorScan,name:String = "") {
         guard !busy else { return }
         discovery?.cancel()
-        displayName = ""
+        displayName = name
         busy = true
         message = "Connecting…"
         work = Task {
@@ -305,3 +305,4 @@ struct PendingView:View {
         }
     }
 }
+

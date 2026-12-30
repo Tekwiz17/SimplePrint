@@ -103,7 +103,7 @@ struct ScannerChoice:Identifiable {
             output.append(ScannerChoice(id:vendor.id,title:paired ? matches[0].name : vendor.name,detail:detail,route:.vendor(vendor)))
         }
         for scanner in model.devices {
-            let name = scanner.name ?? "Scanner"
+            let name = model.label(scanner).replacingOccurrences(of:" · SimplePrint",with:"").replacingOccurrences(of:" · USB",with:"")
             let uid = scanner.uuidString ?? String(describing:ObjectIdentifier(scanner))
             let usb = String(describing:scanner.transportType).lowercased().contains("usb")
             output.append(ScannerChoice(id:"native:"+uid,title:name,detail:usb ? "USB · macOS" : (model.label(scanner).hasSuffix(" · SimplePrint") ? "SimplePrint · macOS" : "macOS"),route:.native(scanner)))
@@ -136,7 +136,7 @@ extension ScannerChoice {
         switch route {
         case .native(let device):
             let usb = String(describing:device.transportType).lowercased().contains("usb")
-            return usb == (p.connection == "USB") && Studio.matches(p,title)
+            return usb == (p.connection == "USB") && Studio.matches(p,device.name ?? title)
         case .direct(let profile): host = profile.link.url.host
         case .vendor(let device): host = device.host
         }
@@ -147,3 +147,4 @@ extension ScannerChoice {
         return Studio.matches(p,title)
     }
 }
+

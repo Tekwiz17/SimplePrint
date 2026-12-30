@@ -3,10 +3,11 @@ const repo='https://github.com/Tekwiz17/SimplePrint'
 const page=location.pathname.split('/')[1].replace('.html','')
 const scan=page==='simplescan'
 const product=scan?'SimpleScan':'SimplePrint'
+const samples=['art','flora','trails']
 const sheet='<div class="sheet"><img alt="Sierra, a sample field guide with a mountain sunset" src="/art.svg"><i class="beam"></i></div>'
 const apps=[
- {name:'SimplePrint',icon:'print',desc:'Choose pages, paper and printer before sending a job.'},
- {name:'SimpleScan',icon:'scan',desc:'Crop, reorder and save scans as a searchable PDF.',parent:'SimplePrint'}
+ {name:'SimplePrint',icon:'print',desc:'Preview pages and set up your print job.'},
+ {name:'SimpleScan',icon:'scan',desc:'Turn scanned pages into searchable PDFs.',parent:'SimplePrint'}
 ]
 const app=apps.find(a=>a.name.toLowerCase()===page)
 const selected=apps.find(a=>a.name.toLowerCase()===new URLSearchParams(location.search).get('app'))
@@ -17,7 +18,7 @@ function intro(title,sub,links=''){
 }
 function home(){
  return intro('SimpleSuite Apps','Free, open-source tools for Mac.')+'<div class="shelf">'+apps.map(({name,icon,desc,parent})=>
-  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${icon}.webp" alt="${name} window">${icon==='scan'?'<i></i>':''}</div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
+  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${icon==='scan'?'idle':icon}.webp" alt="${name} window">${icon==='scan'?'<i></i>':''}</div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
 }
 function gallery(){
  const frames=scan?['scan','review']:['print']
@@ -49,7 +50,7 @@ function demo(){
   if(scan)return
   const n=Number(values[0]),copies=Number($('#copies').value),total=Math.ceil(8/n/(values[1]==='Two-sided'?2:1))*copies
   paper.className='sheet n'+n+(values[2]==='Color'?'':' mono')
-  paper.innerHTML=Array(n).fill('<img src="/art.svg" alt="Sample page">').join('')
+  paper.innerHTML=Array.from({length:n},(_,i)=>`<img src="/${samples[i%samples.length]}.svg" alt="Sample page ${i+1}">`).join('')
   out.textContent=copies+' × 8 pages · '+total+(total===1?' sheet':' sheets')
  }
  document.querySelectorAll('.seg button').forEach(btn=>btn.onclick=()=>{
@@ -61,6 +62,15 @@ function demo(){
  $('#rotate').onclick=()=>paper.style.setProperty('--angle',(angle+=90)+'deg')
  $('#crop').onclick=()=>{$('#crop').textContent=paper.classList.toggle('cropped')?'Undo crop':'Crop'}
  $('#capture').onclick=()=>{
+  $('#add').hidden=true
+  if($('#capture').textContent==='Scan another page'){
+   angle=0
+   paper.style.setProperty('--angle','0deg')
+   paper.classList.remove('cropped')
+   $('#crop').textContent='Crop'
+   paper.querySelector('img').src='/'+samples[count%samples.length]+'.svg'
+   paper.querySelector('img').alt='Sample page '+(count+1)
+  }
   beam.hidden=false;$('#capture').disabled=true;out.textContent='Scanning…'
   timer=setTimeout(()=>{beam.hidden=!scan;$('#capture').disabled=false;$('#capture').textContent='Retake';$('#add').hidden=false;out.textContent='Review your scan before adding it.'},1350)
  }
@@ -75,7 +85,7 @@ async function releases(){
  function render(list){
   $('#entries').replaceChildren()
   for(const row of list){
-   const lines=(row.body||'').split('\n').filter(line=>line.trim() && !line.startsWith("#")).filter(line=>selected?.parent?/scan|update|install|both apps/i.test(line):!/^- SimpleScan/i.test(line))
+   const lines=(row.body||'').split('\n').filter(line=>line.trim() && !line.startsWith("#")).filter(line=>selected?.parent?/scan|searchable PDF|both apps|Homebrew|bundle/i.test(line):!/^(?:- )?(?:SimpleScan|The scan line|Show only matching USB|Guided scanner)/i.test(line))
    if(!lines.length)continue
    const entry=document.createElement('article')
    entry.className='entry';entry.innerHTML='<div><h3><a class="link"></a></h3><small></small></div><ul></ul>'

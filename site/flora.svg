@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+<rect width="400" height="500" fill="#cde4cc"/>
+<g fill="#173a35"><text x="26" y="35" font-family="Arial" font-size="12" letter-spacing="4">FIELD NOTES / 02</text>
+<text x="22" y="111" font-family="Georgia,serif" font-size="74" letter-spacing="-4">Flora</text>
+<circle cx="200" cy="270" r="128" fill="#195840"/>
+<path d="M166 400 Q172 276 240 177 M180 320Q92 301 120 236Q178 256 180 320 M184 305Q223 255 292 266Q249 333 184 305 M205 253Q154 220 191 169 Q215 201 205 253 M215 221Q230 160 280 177Q260 220 215 221" stroke="#cde4cc" stroke-width="4" fill="#99c184"/>
+<text x="27" y="470" font-family="Arial" font-size="13" letter-spacing="3">MOUNTAIN BOTANY</text></g></svg>

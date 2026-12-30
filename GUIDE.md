@@ -129,11 +129,18 @@ Scan once, check the preview, then choose Add Page. Crop changes the PDF crop bo
 
 ## Troubleshooting
 
+### Print receiver unavailable
+
+Finish any open jobs before quitting duplicate copies. Open SimplePrint from Applications. If it detects old copies running from its Backups folder, select **Quit Old Copies**. This requests a normal quit. In Settings → Diagnostics, check that the receiver says **Listening** before printing again.
+
+To identify a remaining listener on your Mac, run `lsof -nP -iTCP:49371 -sTCP:LISTEN` and compare its PID with `pgrep -fl SimplePrint`. If a copy is still running from a SimplePrint backup folder, quit that copy in Activity Monitor and retry in Diagnostics. Leave unrelated processes alone. A Spotlight result by itself does not indicate a running copy.
+
+
 Open SimplePrint again for Settings. If the preview never opens, check that the app is running and the virtual queue is resumed. The app needs macOS support for custom PPDs. Printer status comes from CUPS and can lag a disconnected device. The selected queue’s driver determines support for color, quality, collation and duplex. Check the real printer queue for delivery.
 
 ## Updating
 
-For direct installations, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater keeps a temporary rollback copy during installation and clears older updater-created app copies on launch. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
+For direct installations, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater stages the replacement beside the installed app and removes the temporary rollback data after the swap. It does not keep a backup app. Legacy updater copies are cleaned up once they are no longer running. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
 ## Startup timing
 
@@ -150,3 +157,4 @@ Copyright © 2026 Tekwiz17. SimplePrint is distributed under the [GNU Affero Gen
 ## Scanner dependencies
 
 The separate scanimage executable uses SANE backends 1.4.0 and libjpeg-turbo 3.2.2. The build downloads checksum-pinned sources and builds both architectures locally on GitHub Actions. No Homebrew installation is required on the user's Mac. Corresponding upstream source archives are included in ScannerSources.zip on the release page, with build instructions in scanner-build.sh. See SimpleScan.app/Contents/Resources/ScannerLicenses for third-party notices. This software is based in part on the work of the Independent JPEG Group.
+

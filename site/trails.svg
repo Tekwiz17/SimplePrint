@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+<rect width="400" height="500" fill="#efd6aa"/>
+<g fill="#792f21"><text x="26" y="35" font-family="Arial" font-size="12" letter-spacing="4">FIELD NOTES / 03</text>
+<text x="22" y="111" font-family="Georgia,serif" font-size="74" letter-spacing="-4">Trails</text>
+<clipPath id="c"><circle cx="200" cy="270" r="128"/></clipPath>
+<g clip-path="url(#c)"><rect width="400" height="500" fill="#d06234"/><circle cx="242" cy="210" r="33" fill="#ffce6a"/>
+<path d="M30 260 117 224 192 280 295 255 400 192V400H0Z"/>
+<path d="M27 301 100 271 215 302 285 279 391 314V412H0Z" fill="#422839"/>
+<path d="M202 283C385 324 70 326 245 403L171 406C60 318 365 322 202 283" fill="#efd6aa"/></g>
+<text x="27" y="470" font-family="Arial" font-size="13" letter-spacing="3">THE RED RIDGE</text></g></svg>

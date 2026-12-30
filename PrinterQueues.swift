@@ -5,6 +5,10 @@ struct Printer:Identifiable {
     let options:[String:String]
     let standard:Bool
     var name:String {
+        let domain = UserDefaults.standard.persistentDomain(forName:"com.tekwiz17.SimplePrint")
+        return domain?["alias."+id] as? String ?? originalName
+    }
+    var originalName:String {
         let label = options["printer-info"] ?? ""
         return label.isEmpty ? id.replacingOccurrences(of:"_",with:" ") : label
     }

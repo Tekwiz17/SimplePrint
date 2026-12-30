@@ -120,6 +120,10 @@ Quit both apps. Run `brew uninstall --cask tekwiz17/simpleprint/simpleprint` for
 
 </details>
 
+## More information
+
+[Full user guide and troubleshooting](GUIDE.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
+
 ## License
 
 [AGPL-3.0-only](LICENSE) · [Source builds and scanner dependencies](GUIDE.md#build)

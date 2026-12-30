@@ -84,7 +84,7 @@ func updateQueue(allowPrompt:Bool) throws {
 }
 
 struct PrinterSnapshot {
-    let devices = printers()
+    let devices = livePrinters()
     let active = installed()
     let jobs:[String:Int]
     init() {

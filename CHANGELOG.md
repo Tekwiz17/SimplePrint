@@ -1,0 +1,4 @@
+- Switch between USB and wireless in the printer picker. Disconnected routes explain how to reconnect.
+- Choose a preferred printer and rename it inside SimplePrint without changing macOS queues.
+- Retry temporary port conflicts at startup and explain how to recover when the print receiver is unavailable.
+- Explore SimplePrint and SimpleScan on the new SimpleSuite website.

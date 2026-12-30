@@ -68,17 +68,76 @@ struct Preview: NSViewRepresentable {
         }
     }
 }
+struct RouteSwitch:View {
+    let devices:[Printer]
+    let printer:Printer
+    let selected:String
+    let choose:(Printer)->Void
+    var body:some View {
+        HStack(spacing:2) {
+            ForEach(["USB","Network"],id:\.self) { kind in
+                let option = printer.routes(devices).first { $0.connection == kind }
+                let label = kind == "USB" ? "USB" : "Wireless"
+                let ready = option?.available == true
+                let active = option?.id == selected
+                ZStack {
+                    Button { if let option, ready { choose(option) } } label: {
+                        Text(label).font(.callout).lineLimit(1).frame(width:68,height:28)
+                            .background(active && ready ? Color.accentColor : Color.clear,in:RoundedRectangle(cornerRadius:7))
+                            .foregroundStyle(active && ready ? Color.white : Color.primary)
+                    }.buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.45)
+                    if !ready { Color.clear.frame(width:68,height:28).contentShape(Rectangle()).help("Connect via "+label+" to select") }
+                }.fixedSize()
+            }
+        }.padding(3).background(.quaternary,in:RoundedRectangle(cornerRadius:10)).fixedSize()
+    }
+}
+
+struct PrinterChoices:View {
+    let devices:[Printer]
+    let selected:String
+    let defaults:Bool
+    let choose:(Printer)->Void
+    private var rows:[Printer] {
+        devices.filter { p in
+            let group = p.routes(devices)
+            return group.count == 1 || group[0].id == p.id
+        }
+    }
+    var body:some View {
+        ScrollView {
+            VStack(spacing:3) {
+                ForEach(rows) { p in
+                    let group = p.routes(devices)
+                    let current = group.first { $0.id == selected }
+                    let preferred = p.preferredRoute(devices)
+                    let target = current ?? (preferred.available ? preferred : group.first(where:{$0.available}) ?? preferred)
+                    HStack(spacing:12) {
+                        if group.count > 1 || p.rememberedPeer(devices) != nil {
+                            RouteSwitch(devices:devices,printer:p,selected:target.id,choose:choose)
+                        } else if let icon = p.icon {
+                            Image(nsImage:icon).resizable().scaledToFit().frame(width:32,height:32)
+                        } else { Image(systemName:"printer").frame(width:32) }
+                        Button { choose(target) } label: {
+                            HStack {
+                                VStack(alignment:.leading) {
+                                    Text(target.name).lineLimit(1).help(target.originalName)
+                                    Text(target.route+" · "+target.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                if current != nil { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
+                            }.frame(minHeight:50).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(!defaults && !target.available)
+                    }.padding(.horizontal,9).frame(height:56).background(current == nil ? Color.clear : Color.accentColor.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+                }
+            }
+        }.frame(height:min(300,CGFloat(rows.count)*60))
+    }
+}
+
 struct Destination: View {
     @Binding var name:String
     var selection:(Printer?)->Void
-    private var grouped:[Printer] {
-        devices.filter { p in
-            let group = p.routes(devices)
-            if group.count == 1 { return true }
-            if group.contains(where:{$0.id == name}) { return p.id == name }
-            return p.id == group[0].preferredRoute(devices).id
-        }
-    }
     private func choose(_ p:Printer) {
         name = p.id
         selection(p)
@@ -140,41 +199,14 @@ struct Destination: View {
                         Button(action:reload) { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }.buttonStyle(.plain).help("Refresh printers").accessibilityLabel("Refresh printers").disabled(refreshing)
                     }
                     if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
-                    ScrollView {
-                        VStack(spacing:2) {
-                            ForEach(grouped) { p in
-                                Button {
-                                    choose(p)
-                                    showing = false
-                                } label: {
-                                    HStack(spacing:12) {
-                                        if let icon = p.icon {
-                                            Image(nsImage:icon).resizable().scaledToFit().frame(width:32,height:32)
-                                        } else { Image(systemName:"printer").frame(width:32) }
-                                        VStack(alignment:.leading) {
-                                            Text(title(p))
-                                            Text([p.connection,p.status].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if name == p.id { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
-                                    }.padding(9).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.frame(height:min(320,CGFloat(grouped.count)*66))
-                }.padding(18).frame(width:340)
+                    PrinterChoices(devices:devices,selected:name,defaults:false) { p in choose(p); showing = false }
+                }.padding(18).frame(width:440)
             }
             if let p = devices.first(where:{$0.id == name}), p.routes(devices).count > 1 || p.rememberedPeer(devices) != nil {
                 HStack {
                     Text("Connection")
                     Spacer()
-                    ForEach(["Network","USB"],id:\.self) { kind in
-                        let option = p.routes(devices).first { $0.connection == kind }
-                        Button(kind) { if let option { choose(option) } }
-                            .buttonStyle(.bordered).tint(option?.id == name ? Color.accentColor : Color.secondary)
-                            .disabled(option?.available != true)
-                            .help(option?.available == true ? "Use "+kind : kind+" unavailable")
-                    }
+                    RouteSwitch(devices:devices,printer:p,selected:name,choose:choose)
                 }
             }
             if loaded && devices.isEmpty {

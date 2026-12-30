@@ -41,6 +41,9 @@ struct SettingsPane:View {
     @State private var openQueue:Printer?
     @State var count:[String:Int] = [:]
     @State var refreshed:Date?
+    @State private var picking = false
+    @State private var renameIDs = [String]()
+    @State private var alias = ""
     @State var refreshID = UUID()
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.3.0"
     let repo = "https://github.com/Tekwiz17/SimplePrint"
@@ -128,6 +131,23 @@ struct SettingsPane:View {
                 refreshed = Date()
                 try? await Task.sleep(nanoseconds:5_000_000_000)
             }
+        }
+        .sheet(isPresented:Binding(get:{ !renameIDs.isEmpty },set:{ if !$0 { renameIDs = [] } })) {
+            VStack(alignment:.leading,spacing:14) {
+                Text("Rename printer").font(.headline)
+                TextField("Printer name",text:$alias)
+                Text("Leave blank to restore the macOS name.").font(.caption)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { renameIDs = [] }.keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        let value = alias.trimmingCharacters(in:.whitespacesAndNewlines)
+                        for id in renameIDs { UserDefaults.standard.set(value.isEmpty ? nil : value,forKey:"alias."+id) }
+                        renameIDs = []
+                        refreshID = UUID()
+                    }.keyboardShortcut(.defaultAction).disabled(alias.count > 60)
+                }
+            }.padding(24).frame(width:360)
         }
         .sheet(item:$connection) { p in ConnectionPanel(original:p,finished:{ refreshID = UUID() }) }
         .sheet(item:$openQueue) { printer in QueuePanel(queue:printer) }
@@ -238,10 +258,25 @@ struct SettingsPane:View {
             })).toggleStyle(.switch)
             }
             Section("Print defaults") {
-                Picker("Preferred printer",selection:$name) {
-                    Text("None").tag("")
-                    if !name.isEmpty && !list.contains(where:{$0.id == name}) { Text(name+" (Unavailable)").tag(name) }
-                    ForEach(list) { p in Text(p.name+" · "+p.route+(p.offline ? " (Offline)" : "")).tag(p.id) }
+                LabeledContent("Preferred printer") {
+                    Button {
+                        picking = true
+                    } label: {
+                        HStack {
+                            Text(list.first(where:{$0.id == name})?.name ?? (name.isEmpty ? "None" : name)).lineLimit(1)
+                            Image(systemName:"chevron.down")
+                        }
+                    }.popover(isPresented:$picking) {
+                        VStack(alignment:.leading) {
+                            Text("Preferred printer").font(.headline)
+                            PrinterChoices(devices:list,selected:name,defaults:true) { device in
+                                name = device.id
+                                if let key = device.routeKey(list) { UserDefaults.standard.set(name,forKey:"defaultRoute."+key) }
+                                picking = false
+                            }
+                            Button("None") { name = ""; picking = false }
+                        }.padding().frame(width:440)
+                    }
                 }
             Picker("Default color",selection:$mono) {
                 Text("Black & white").tag(true)
@@ -274,15 +309,20 @@ struct SettingsPane:View {
             Section {
                 let group = p.routes(list)
                 DisclosureGroup {
+                    Button("Rename in SimplePrint…") {
+                        alias = p.name
+                        renameIDs = group.map(\.id)
+                    }
                     if group.count > 1 {
-                        Picker("Default connection",selection:Binding(get:{p.preferredRoute(list).id},set:{ id in
-                            guard let key = p.routeKey(list) else { return }
-                            UserDefaults.standard.set(id,forKey:"defaultRoute."+key)
-                            if group.contains(where:{$0.id == name}) { name = id }
-                            refreshID = UUID()
-                        })) {
-                            ForEach(group) { device in Text(device.route).tag(device.id) }
-                        }.pickerStyle(.segmented)
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("Default connection")
+                            RouteSwitch(devices:list,printer:p,selected:p.preferredRoute(list).id) { device in
+                                guard let key = p.routeKey(list) else { return }
+                                UserDefaults.standard.set(device.id,forKey:"defaultRoute."+key)
+                                if group.contains(where:{$0.id == name}) { name = device.id }
+                                refreshID = UUID()
+                            }
+                        }
                         ForEach(group) { device in
                             DisclosureGroup(device.route) { details(device) }
                         }

@@ -63,8 +63,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         default: return "Starting"
         }
     }
-    func startReceiver() throws {
-        guard receiverStatus != "Listening" else { return }
+    func startReceiver(attempt:Int = 0) throws {
+        guard receiverStatus == "Unavailable" else { return }
         listener?.cancel()
             let params = NWParameters.tcp
             params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:49371)
@@ -73,7 +73,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             server.newConnectionHandler = { Receiver($0).start() }
             server.stateUpdateHandler = { [weak server] state in
                 guard let server, self.listener === server else { return }
-                if case .failed(let error) = state { self.alert(error.localizedDescription) }
+                guard case .failed(let error) = state else { return }
+                guard case .posix(.EADDRINUSE) = error else { self.alert(error.localizedDescription); return }
+                if attempt < 3 {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+Double(attempt+1)) {
+                        guard self.listener === server else { return }
+                        do { try self.startReceiver(attempt:attempt+1) }
+                        catch { self.alert(error.localizedDescription) }
+                    }
+                } else {
+                    self.alert("Print receiver unavailable. Another app is using port 49371. Quit other running copies of SimplePrint, then retry in Diagnostics. Don’t send documents until the receiver is listening.")
+                }
             }
             server.start(queue:.main)
     }

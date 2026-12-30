@@ -9,15 +9,12 @@
 .shelf .arrow{top:43px}
 .shelf p{max-width:355px;min-height:54px;text-wrap:pretty}
 .shot{margin:25px auto 22px;width:100%;position:relative;transform:translateY(var(--shift,0px))}
-.shot img{width:100%;display:block;border-radius:12px;box-shadow:0 18px 36px -12px #10284445,0 0 0 1px #0001;aspect-ratio:1.395;transition:box-shadow .4s}
-.card:hover .shot img{box-shadow:0 18px 44px -9px #10284466}
-.shot i{position:absolute;left:18.8%;width:23.3%;height:2px;background:white;box-shadow:0 0 5px 2px #0ad9f7;animation:read 2.7s ease-in-out infinite alternate}
-@keyframes read{from{top:32%}to{top:69%}}
+.shot img{width:100%;display:block;border-radius:12px;height:auto;transition:transform .35s}
+.card:hover .shot img{transform:scale(1.025)}
 .caption{justify-content:space-between;gap:4px;font-size:14px;color:#22354c;margin-top:auto}
 .appicon{display:block;margin:40px auto 0;width:94px}
 .appicon+.intro{padding-top:14px}
 @media(max-width:640px){.shelf .card{padding:16px}.identity img{width:54px}.shelf .arrow{right:14px;top:26px;width:30px;height:30px}.shelf h2{font-size:26px}.caption{font-size:12px}.shelf p{min-height:0}.shot{margin:18px auto}.buttons{flex-wrap:wrap}.github{font-size:14px}}
-@media(prefers-reduced-motion:reduce){.shot i{display:none}}
 .chapters{display:flex;gap:24px;justify-content:center;flex-wrap:wrap;font-size:15px}
 .chapters a:hover{text-decoration:underline}
 .chapter{padding-top:52px;scroll-margin:12px}
@@ -26,7 +23,7 @@
 figure{margin:0;min-width:0}
 .window{display:grid;place-items:center;aspect-ratio:1.33;background:linear-gradient(140deg,#e2efff,#bcd5fd);border-radius:22px;overflow:hidden;padding:6%;cursor:zoom-in}
 .window.mint{background:linear-gradient(140deg,#e0f8f4,#acedd9)}
-.window img{display:block;max-width:100%;width:auto;max-height:100%;border-radius:8px;box-shadow:0 14px 32px -8px #20344944;transition:transform .3s}
+.window img{display:block;max-width:100%;width:auto;max-height:100%;border-radius:8px;transition:transform .3s}
 .window:hover img{transform:scale(1.025)}
 figcaption{padding:16px 4px 0;max-width:480px}
 figcaption h3{font-size:23px;letter-spacing:-.04em;line-height:1.2}
@@ -39,3 +36,22 @@ figcaption p{color:#515964;margin-top:6px;line-height:1.5;letter-spacing:-.01em}
 .guide p,.guide li{line-height:1.65}
 .guide h2{font-size:32px;letter-spacing:-.05em;margin-bottom:14px}
 @media(max-width:800px){.entry{grid-template-columns:1fr}}
+
+.shot{margin:16px -12px 12px;width:calc(100% + 24px)}
+.window{padding:2%}
+.chapter{scroll-margin-top:15px}
+.guide details{margin:30px 0;border-block:1px solid #0002;padding:18px 0}
+.guide summary{font-size:19px;font-weight:600;cursor:pointer}
+.backlink{display:inline-block;margin-top:24px;color:#275295;font-weight:500}
+.viewer{width:min(96vw,1000px);border:0;background:#f5f6f8;border-radius:24px;padding:16px 24px 22px;color:inherit;box-shadow:0 24px 90px #0004}
+.viewer::backdrop{background:#111927a8;backdrop-filter:blur(12px)}
+body:has(.viewer[open]){overflow:hidden}
+.viewerbar{display:flex;align-items:center;gap:12px;font-size:14px;font-variant-numeric:tabular-nums}
+.viewerbar button{display:grid;place-items:center;width:42px;height:42px;border:1px solid #0001;border-radius:50%;background:#fff;color:#16181c;font-size:23px}
+.viewerbar button:hover{background:#e0e9f7}
+.viewerbar a{margin-left:auto;font-weight:500}
+.viewer img{display:block;width:100%;height:min(62vh,66vw);object-fit:contain;margin:6px auto}
+.viewer h3{font-size:22px;letter-spacing:-.045em}
+.viewer p{color:#525962;max-width:700px}
+:focus-visible{outline:3px solid #1864cc;outline-offset:3px}
+@media(max-width:520px){.viewer{padding:12px 12px 18px}.viewerbar{gap:6px;font-size:13px}.viewerbar button{width:39px;height:39px}.viewer h3{font-size:20px}.viewer p{font-size:15px}.viewer img{height:72vw}}

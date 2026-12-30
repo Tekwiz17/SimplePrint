@@ -15,8 +15,8 @@ function intro(title,sub,links=''){
  return '<header class="intro reveal"><h1>'+title+'</h1><p>'+sub+'</p>'+links+'</header>'
 }
 function home(){
- return intro('SimpleSuite Apps','Free, open-source tools for Mac.')+'<div class="shelf">'+apps.map(({name,icon,desc,parent})=>
-  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${icon==='scan'?'idle':icon}.webp" alt="${name} window">${icon==='scan'?'<i></i>':''}</div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
+ return intro('SimpleSuite Apps','Print and scan on your Mac. One free download.')+'<div class="shelf">'+apps.map(({name,icon,desc,parent})=>
+  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${icon==='scan'?'scan':'destination'}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
 }
 const tours={
  simpleprint:[
@@ -46,7 +46,7 @@ const tours={
    ['scan','Set the resolution and color','Choose the detail you need and select color or grayscale. Scanner default uses the device setting.']
   ]],
   ['Scan and save',[
-   ['scanning','Capture a page','Press Scan and leave the page in place while the scanner works. The document animation shows activity, not a progress percentage.'],
+   ['scanning','Capture a page','Press Scan and leave the page in place while the scanner works. The moving line shows that the scanner is working.'],
    ['preview','Decide what to keep','Check the entire page before adding it. Rotate it, retake it or choose Add Page to keep it.'],
    ['crop','Adjust the edges','Use Find Edges or drag the green handles around the part you want to keep. Choose Apply Crop.'],
    ['review','Build one PDF','Scan another page or add a PDF or image. Arrange pages in the sidebar, then save the PDF with optional text recognition.']
@@ -67,18 +67,20 @@ function detail(){
    </figure>`).join('')}</div></section>`).join('')
  return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Install SimplePrint to use SimpleScan. Both apps come in one download.':'Preview your pages, choose a printer and check how much paper you’ll use.','<div class="buttons">'+button+source+'</div>')+
   '<div class="chapters">'+links+'</div>'+sections+
-  '<p class="note">Screenshots show sample documents. Device details are hidden. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
+  '<p class="note">Original screenshots with private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
 }
 function install(){
  return intro('Install SimplePrint',selected?.parent?'SimpleScan comes with SimplePrint. Follow these steps, then open SimpleScan from Settings.':'Includes SimpleScan. Requires macOS 14 or later.')+
- '<section class="section guide"><h2>Direct download</h2><p>This open-source build is ad-hoc signed and isn’t notarized by Apple. Check the GitHub build attestation before opening it.</p><a class="pill" href="'+repo+'/releases/latest/download/SimplePrint.zip">Download SimplePrint.zip ↓</a> &nbsp; <a class="link" href="'+repo+'#verify-the-download">Verify download ↗</a><ol><li>Unzip the download and move SimplePrint to Applications.</li><li>Open SimplePrint and choose Set Up SimplePrint. macOS asks for administrator approval to add the virtual printer.</li><li>Click Open SimpleScan in Settings to install the companion.</li></ol><h3>Prefer Homebrew?</h3><p>The cask clears extended attributes, including quarantine. Review the <a class="link" href="'+repo+'/blob/main/Casks/simpleprint.rb">cask</a> before installing.</p><pre>brew tap tekwiz17/simpleprint '+repo+'\nbrew install --cask tekwiz17/simpleprint/simpleprint</pre><a class="link" href="'+repo+'/blob/main/GUIDE.md">Read the guide ↗</a></section>'
+ '<section class="section guide"><h2>Direct download</h2><p>This open-source build is ad-hoc signed and isn’t notarized by Apple. Check the GitHub build attestation before opening it.</p><a class="pill" href="'+repo+'/releases/latest/download/SimplePrint.zip">Download SimplePrint.zip ↓</a> &nbsp; <a class="link" href="'+repo+'#verify-the-download">Verify download ↗</a><ol><li>Unzip the download and move SimplePrint to Applications.</li><li>Open SimplePrint and choose Set Up SimplePrint. macOS asks for administrator approval to add the virtual printer.</li><li>For scanning, choose Open SimpleScan in Settings. You can then pin SimpleScan to the Dock.</li></ol><details><summary>Install with Homebrew</summary><p>The cask clears extended attributes, including quarantine. Review the <a class="link" href="'+repo+'/blob/main/Casks/simpleprint.rb">cask</a> before installing.</p><pre>brew tap tekwiz17/simpleprint '+repo+'\nbrew install --cask tekwiz17/simpleprint/simpleprint</pre></details><a class="link" href="'+repo+'/blob/main/GUIDE.md">Read the guide ↗</a></section>'
 }
 async function releases(){
- let data=await fetch('/history.json').then(r=>r.json())
+ let data=[]
+ try{ data=await fetch('/history.json').then(r=>r.json()) }catch{}
+ $('#entries').textContent='Loading releases…'
  function render(list){
   $('#entries').replaceChildren()
   for(const row of list){
-   const lines=(row.body||'').split('\n').filter(line=>line.trim() && !line.startsWith("#")).filter(line=>selected?.parent?/scan|searchable PDF|both apps|Homebrew|bundle/i.test(line):!/^(?:- )?(?:SimpleScan|The scan line|Show only matching USB|Guided scanner)/i.test(line))
+   const lines=(row.body||'').split('\n').filter(line=>line.trim() && !line.startsWith("#")).filter(line=>selected?.parent ? /scan|searchable PDF|both apps|Homebrew|bundle/i.test(line) : (!/scan|searchable PDF/i.test(line) || /SimplePrint and SimpleScan|both apps|printer defaults/i.test(line)))
    if(!lines.length)continue
    const entry=document.createElement('article')
    entry.className='entry';entry.innerHTML='<div><h3><a class="link"></a></h3><small></small></div><ul></ul>'
@@ -88,15 +90,26 @@ async function releases(){
    for(const line of lines){let li=document.createElement('li');li.textContent=line.replace(/^[-*] /,'');entry.querySelector('ul').append(li)}
    $('#entries').append(entry)
   }
+  if(!$('#entries').children.length)$('#entries').textContent='Release notes are available on GitHub.'
  }
  render(data)
  try{
   const live=await fetch('https://api.github.com/repos/Tekwiz17/SimplePrint/releases?per_page=12').then(r=>r.json())
-  if(Array.isArray(live)&&live.length)render(live.filter(x=>!x.prerelease&&!x.draft).map(x=>data.find(y=>y.tag_name===x.tag_name)||x))
+  if(Array.isArray(live)){
+   const published=live.filter(x=>!x.prerelease&&!x.draft)
+   if(published.length)render([...published,...data.filter(d=>!published.some(x=>x.tag_name===d.tag_name))])
+  }
  }catch{}
 }
 $('main').innerHTML=page==='install'?install():page==='changelog'&&selected?intro(selected.name+' changelog','Changes included in the SimplePrint download.')+'<div id="entries"></div><a class="link" href="'+repo+'/releases">All releases on GitHub ↗</a>':app?detail():home()
 if(page==='changelog'&&selected)releases()
+if(selected && ['install','changelog'].includes(page)){
+ const back=document.createElement('a')
+ back.href='/'+selected.name.toLowerCase()
+ back.className='backlink'
+ back.textContent='← '+selected.name
+ $('main').prepend(back)
+}
 
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
  const cards=document.querySelectorAll('.card .shot')
@@ -104,3 +117,52 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
  const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('reveal');io.unobserve(e.target)}}))
  document.querySelectorAll('figure,.section').forEach(el=>io.observe(el))
 }
+
+
+function setupViewer(){
+ const links=[...document.querySelectorAll('.window')]
+ if(!links.length || !window.HTMLDialogElement)return
+ const dialog=document.createElement('dialog')
+ dialog.className='viewer'
+ dialog.setAttribute('aria-labelledby','photo-title')
+ dialog.innerHTML=`<div class="viewerbar">
+  <button aria-label="Previous screenshot">←</button>
+  <span id="position"></span>
+  <button aria-label="Next screenshot">→</button>
+  <a target="_blank" rel="noopener">Full size ↗</a>
+  <button autofocus aria-label="Close screenshot">×</button>
+ </div><img alt=""><div aria-live="polite"><h3 id="photo-title"></h3><p></p></div>`
+ document.body.append(dialog)
+ const [prev,next,close]=dialog.querySelectorAll('button')
+ let index=0
+ function show(i){
+  index=(i+links.length)%links.length
+  const link=links[index],caption=link.nextElementSibling
+  dialog.querySelector('img').src=link.href
+  dialog.querySelector('img').alt=link.querySelector('img').alt
+  dialog.querySelector('a').href=link.href
+  dialog.querySelector('h3').textContent=caption.querySelector('h3').textContent
+  dialog.querySelector('p').textContent=caption.querySelector('p').textContent
+  dialog.querySelector('#position').textContent=(index+1)+' / '+links.length
+ }
+ links.forEach((link,i)=>link.addEventListener('click',e=>{
+  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
+  e.preventDefault()
+  show(i)
+  dialog.showModal()
+ }))
+ prev.onclick=()=>show(index-1)
+ next.onclick=()=>show(index+1)
+ close.onclick=()=>dialog.close()
+ dialog.onkeydown=e=>{
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+   e.preventDefault()
+   show(index+(e.key==='ArrowRight'?1:-1))
+  }
+ }
+ dialog.onclick=e=>{
+  const box=dialog.getBoundingClientRect()
+  if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)dialog.close()
+ }
+}
+setupViewer()

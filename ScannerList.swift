@@ -108,7 +108,13 @@ struct ScannerChoice:Identifiable {
             let usb = String(describing:scanner.transportType).lowercased().contains("usb")
             output.append(ScannerChoice(id:"native:"+uid,title:name,detail:usb ? "USB · macOS" : (model.label(scanner).hasSuffix(" · SimplePrint") ? "SimplePrint · macOS" : "macOS"),route:.native(scanner)))
         }
-        return output
+        // A manual setup may link a Bonjour queue to a vendor-specific ID
+        // whose advertised name and host both differ from the CUPS queue.
+        return output.map { item in
+            let known = model.queues.filter { UserDefaults.standard.string(forKey:$0.setupKey) == item.id }
+            guard known.count == 1 else { return item }
+            return ScannerChoice(id:item.id,title:known[0].name,detail:item.detail,route:item.route)
+        }
     }
 }
 

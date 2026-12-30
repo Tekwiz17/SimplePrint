@@ -312,6 +312,10 @@ struct SettingsPane:View {
                     Button("Rename in SimplePrint…") {
                         alias = p.name
                         renameIDs = group.map(\.id)
+                        if p.rememberedPeer(list) != nil,
+                           let peer = UserDefaults.standard.dictionary(forKey:p.pairStorage)?["id"] as? String {
+                            renameIDs.append(peer)
+                        }
                     }
                     if group.count > 1 {
                         VStack(alignment:.leading,spacing:6) {

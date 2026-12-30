@@ -49,8 +49,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func scanClosed(_ note:Notification) {
         if let old = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            old.bundleIdentifier == "com.tekwiz17.SimplePrint" {
-            UpdateCenter.clearPrevious(UpdateCenter.shared.version)
-            if receiverStatus == "Unavailable" { try? startReceiver() }
+            DispatchQueue.main.async {
+                UpdateCenter.clearPrevious(UpdateCenter.shared.version)
+                if self.receiverStatus == "Unavailable" { try? self.startReceiver() }
+            }
         }
         guard let process = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               process.bundleIdentifier == ScanHelper.identifier else { return }

@@ -160,7 +160,7 @@ final class ScanResolver:NSObject,NetServiceDelegate {
     func connect(fallback:String = "Auto",title:String = "") {
         guard !busy else { return }
         busy = true
-        displayName = ""
+        displayName = title
         discovery?.cancel()
         vendor = nil
         profile = nil

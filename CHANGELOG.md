@@ -3,3 +3,5 @@
 - Merged printers share a custom name across USB and wireless. The connection switch takes up less space.
 - SimpleScan uses matched printer names in more scanner views and gives long labels room to wrap.
 - The scan line now loops while the document is visible and respects Reduce Motion.
+- Keep your printer name when reconnecting a manually linked scanner or renaming a merged printer with USB unplugged.
+- Show only matching USB or network scanners when setting up a specific connection.

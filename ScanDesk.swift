@@ -117,6 +117,11 @@ struct ScanDesk:View {
         .onChange(of:automatic) { _,on in if on { paused = false } }
     }
 
+    private var connectedName:String {
+        guard let id = direct.vendor?.id ?? direct.profile?.link.id else { return direct.displayName }
+        let known = model.queues.filter { UserDefaults.standard.string(forKey:$0.setupKey) == id }
+        return known.count == 1 ? known[0].name : direct.displayName
+    }
     private func setupPrinter(_ printer:Printer) {
         target = printer
         let host = URL(string:printer.address)?.host ?? ""
@@ -226,7 +231,7 @@ struct ScanDesk:View {
             Button("Change",action:change).buttonStyle(.link).disabled(direct.busy)
         }
         VStack(alignment:.leading,spacing:5) {
-            Text(direct.displayName).font(.system(size:22,weight:.semibold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
+            Text(connectedName).font(.system(size:22,weight:.semibold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
             Text([family,direct.profile.map { $0.feeder ? "Document feeder" : "Flatbed" }].compactMap { $0 }.joined(separator:" · ")).foregroundStyle(.secondary)
         }
         Divider()
@@ -305,7 +310,7 @@ struct ManualScanner:View {
                 Text(printer?.name ?? "Network scanner").font(.title2.weight(.semibold)).lineLimit(2)
             }
             if let p = printer {
-                ForEach(model.devices.filter { Studio.matches(p,$0.name ?? "") },id:\.self) { device in
+                ForEach(model.devices.filter { (String(describing:$0.transportType).lowercased().contains("usb") == (p.connection == "USB")) && Studio.matches(p,$0.name ?? "") },id:\.self) { device in
                     Button("Use "+model.label(device)) {
                         choose(ScannerChoice(id:"native:"+(device.uuidString ?? String(describing:ObjectIdentifier(device))),title:p.name,detail:"macOS",route:.native(device)))
                         dismiss()

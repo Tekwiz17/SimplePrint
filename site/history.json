@@ -1,0 +1,32 @@
+[
+  {
+    "tag_name": "v0.4.15",
+    "body": "- Switch between USB and wireless in the printer picker. Disconnected routes explain how to reconnect.\n- Choose a preferred printer and rename it inside SimplePrint without changing macOS queues.\n- Retry temporary port conflicts at startup and explain how to recover when the print receiver is unavailable.\n- Explore SimplePrint and SimpleScan on the new SimpleSuite website.\n- See a full document and scan line in SimpleScan with reduced-motion support.\n",
+    "published_at": "2026-12-30T16:34:52Z"
+  },
+  {
+    "tag_name": "v0.4.14",
+    "published_at": "2026-12-30T15:15:21Z",
+    "body": "Verifiable GitHub build provenance and a checksum-pinned Homebrew cask."
+  },
+  {
+    "tag_name": "v0.4.13",
+    "published_at": "2026-12-30T14:25:54Z",
+    "body": "Update status, merged printer defaults, edge detection and optional searchable PDF export."
+  },
+  {
+    "tag_name": "v0.4.12",
+    "published_at": "2026-12-30T02:42:38Z",
+    "body": "Guided scanner setup, adjustable crops, USB and network pairing, and beta direct scanning for select Samsung, Xerox and Dell devices."
+  },
+  {
+    "tag_name": "v0.4.11",
+    "published_at": "2026-12-30T02:20:38Z",
+    "body": "Search paper sizes, star favorites and save custom dimensions per printer."
+  },
+  {
+    "tag_name": "v0.4.10",
+    "published_at": "2026-12-30T02:03:50Z",
+    "body": "17 paper sizes, driver-reported paper trays, accurate preview and export, and small-paper margin checks. Includes the new SimpleScan page editor."
+  }
+]

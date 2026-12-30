@@ -1,0 +1,24 @@
+name: SimpleSuite previews
+on:
+  push:
+    paths: ['site/**', '.github/workflows/site.yml', 'tests/site.cjs']
+  pull_request:
+    paths: ['site/**', 'tests/site.cjs']
+permissions:
+  contents: read
+jobs:
+  previews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
+      - run: cd site && node ../tests/site.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homepage
+          path: |
+            /tmp/1280.png
+            /tmp/375.png

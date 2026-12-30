@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#6587eb"/><stop offset=".64" stop-color="#ffb49d"/><stop offset="1" stop-color="#ffdfaa"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#ffd594"/><stop offset="1" stop-color="#ea7577"/></linearGradient><filter id="grain"><feTurbulence baseFrequency=".72" numOctaves="3" stitchTiles="stitch"/></filter></defs>
+<path fill="url(#sky)" d="M0 0H400V500H0Z"/><circle fill="#fff7cb" cx="257" cy="222" r="59"/>
+<path fill="#c57289" d="M0 188 51 206 95 197 165 247 218 255 302 238 375 199 400 211V321H0"/>
+<path fill="#845992" d="M0 152 57 189 96 242 133 250 188 278 258 289 343 248 400 216V343H0"/>
+<path fill="#494c89" d="M0 203 43 235 73 271 130 282 202 311 274 301 324 264 400 243V350H0"/>
+<path fill="url(#water)" d="M0 312H400V500H0Z"/><path stroke="#fff1b8" stroke-width="3" d="M191 320h76m-58 8h64m-98 10h76m-58 10h37m-47 11h48m-41 14h29m-52 12h42m-80 16h63"/>
+<path fill="#25346b" d="M0 247 41 292 147 326 50 348 169 374 0 422M400 249 357 282 330 303 267 330 374 351 239 378 400 409"/>
+<path fill="#10264e" d="M0 372 117 406 176 444 400 357V500H0"/>
+<g fill="#fff"><text x="26" y="35" font-family="Arial" font-size="12" letter-spacing="4">FIELD NOTES    /    01</text><text x="22" y="111" font-family="Georgia,serif" font-size="74" letter-spacing="-4">Sierra</text><text x="27" y="470" font-family="Arial" font-size="13" letter-spacing="3">THE ALPINE ISSUE</text></g>
+<path d="M307 125q9 -4 15 4 2 -10 14 -12M284 144q6 -3 11 3 1 -7 10 -9" fill="none" stroke="#24356c" stroke-width="2"/>
+<path filter="url(#grain)" opacity=".14" d="M0 0H400V500H0Z"/></svg>

@@ -31,7 +31,8 @@ codesign --verify --strict "$helper"
 "$scan/MacOS/SimpleScan" --test
 
 for cpu in arm64 x86_64; do
-  swiftc -import-objc-header Printing.h -lcups -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift ScanHelper.swift Presets.swift Updater.swift QueuePanel.swift Connections.swift Drivers.swift VendorInstaller.swift DeviceOptions.swift Settings.swift CustomDrivers.swift PrinterWizard.swift PrinterManager.swift PrinterDetails.swift PrintEngine.swift PrintDialog.swift Surfaces.swift PrinterQueues.swift -o "print-$cpu"
+  clang -target "$cpu-apple-macos14.0" -O2 -c Receiver.c -o "receiver-$cpu.o"
+  swiftc -import-objc-header Receiver.h "receiver-$cpu.o" -lcups -swift-version 5 -O -target "$cpu-apple-macos14.0" main.swift ScanHelper.swift Presets.swift Updater.swift QueuePanel.swift Connections.swift Drivers.swift VendorInstaller.swift DeviceOptions.swift Settings.swift CustomDrivers.swift PrinterWizard.swift PrinterManager.swift PrinterDetails.swift PrintEngine.swift PrintDialog.swift Surfaces.swift PrinterQueues.swift -o "print-$cpu"
 done
 lipo -create print-arm64 print-x86_64 -output "$app/Contents/MacOS/SimplePrint"
 codesign --force --sign - "$app"
@@ -47,3 +48,4 @@ grep -F 'SimpleScan PDF test passed' "$probe/output"
 open -W -n --stdout "$probe/window" "$probe/SimpleScan.app" --args --window-test
 grep -F 'SimpleScan regular window passed' "$probe/window"
 shasum -a 256 SimplePrint.zip ScannerSources.zip > SHA256SUMS
+

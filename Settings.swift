@@ -184,7 +184,7 @@ struct SettingsPane:View {
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
                 LabeledContent("PDF receiver",value:app.receiverStatus)
-                if app.receiverStatus == "Unavailable" {
+                if active && app.receiverStatus == "Unavailable" {
                     Button("Restart PDF Receiver") {
                         do { try app.startReceiver(); refreshID = UUID() }
                         catch { note = error.localizedDescription }
@@ -248,6 +248,7 @@ struct SettingsPane:View {
                 }
             }
         
+            Text("The print receiver starts on demand. Open at login also starts the app for background update checks.").font(.caption).foregroundStyle(.secondary)
             Toggle("Open at login",isOn:Binding(get:{login},set:{ enabled in
                 do {
                     if enabled { try SMAppService.mainApp.register() }
@@ -405,9 +406,22 @@ struct SettingsPane:View {
             }
             guard active == installed() else { active = installed(); return }
             let args = active ? ["-x","SimplePrint"] : ["-p","SimplePrint","-E","-D","SimplePrint","-v",uri,"-P",path,"-o","printer-is-shared=false"]
-            try administer(args)
+            let removingQueue = active
+            if !removingQueue {
+                if app.listener == nil { app.listener = try JobChannel() }
+                try PrintSocket.install()
+            }
+            do { try administer(args) }
+            catch {
+                if !removingQueue && !installed() { try? PrintSocket.remove(); app.listener = nil }
+                throw error
+            }
             UserDefaults.standard.set(active ? nil : definition(),forKey:"installedDefinition")
             active = installed()
+            if removingQueue && !active {
+                app.listener = nil
+                try PrintSocket.remove()
+            }
             pending = needsUpdate()
             note = ""
         } catch { note = error.localizedDescription }

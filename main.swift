@@ -10,35 +10,43 @@ final class Receiver {
     var announced = false
     let connected = ProcessInfo.processInfo.systemUptime
     var panel:NSWindow?
-    let connection:NWConnection
-    init(_ c:NWConnection) { connection = c }
+    let fd:Int32
+    static let capacity = DispatchSemaphore(value:4)
+    init(_ fd:Int32) { self.fd = fd }
     func start() {
-        connection.start(queue:.global(qos:.userInitiated))
-        read()
-    }
-    func read() {
-        connection.receive(minimumIncompleteLength:1,maximumLength:262144) { [self] chunk,_,done,err in
-            if let chunk { data.append(chunk) }
-            if !announced && data.starts(with:Data("%PDF-".utf8)) {
-                announced = true
-                DispatchQueue.main.async { [self] in panel = app.beginJob(); NSLog("SimplePrint connection to panel: %.1f ms", (ProcessInfo.processInfo.systemUptime-connected)*1000) }
-            }
-            if done && data.isEmpty { connection.cancel(); return }
-            if err != nil || data.count > 128*1024*1024 {
-                connection.cancel()
-                DispatchQueue.main.async { [self] in panel?.close(); app.alert("Couldn’t receive the document. Try a smaller file (up to 128 MB).") }
-            } else if done {
-                connection.cancel()
-                DispatchQueue.main.async { [self] in
-                    guard data.starts(with:Data("%PDF-".utf8)), let doc = PDFDocument(data:data),
-                          doc.pageCount > 0, !doc.isLocked else {
+        guard Self.capacity.wait(timeout:.now()) == .success else { close(fd); return }
+        DispatchQueue.global(qos:.userInitiated).async { [self] in
+            defer { close(fd); Self.capacity.signal() }
+            _ = fcntl(fd,F_SETFL,0)
+            var timeout = timeval(tv_sec:30,tv_usec:0)
+            _ = setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
+            var buffer = [UInt8](repeating:0,count:65536)
+            while true {
+                let count = buffer.withUnsafeMutableBytes { Darwin.read(fd,$0.baseAddress,$0.count) }
+                if count < 0 && errno == EINTR { continue }
+                if count == 0 { break }
+                guard count > 0, data.count + count <= 128*1024*1024 else {
+                    DispatchQueue.main.async { [self] in
                         panel?.close()
-                        app.alert("SimplePrint needs an unlocked PDF. Check your source document.")
-                        return
+                        app.alert("Couldn’t receive the document. Check the connection and the 128 MB limit.")
                     }
-                    if let panel, panel.isVisible { app.show(doc,data,in:panel) }
+                    return
                 }
-            } else { read() }
+                data.append(contentsOf:buffer.prefix(count))
+                if !announced && data.starts(with:Data("%PDF-".utf8)) {
+                    announced = true
+                    DispatchQueue.main.async { [self] in panel = app.beginJob() }
+                }
+            }
+            guard !data.isEmpty else { return }
+            DispatchQueue.main.async { [self] in
+                guard announced, let doc = PDFDocument(data:data), doc.pageCount > 0, !doc.isLocked else {
+                    panel?.close()
+                    app.alert("SimplePrint needs an unlocked PDF. Check your source document.")
+                    return
+                }
+                if let panel, panel.isVisible { app.show(doc,data,in:panel) }
+            }
         }
     }
 }
@@ -59,41 +67,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { ScanHelper.refresh(open:false) }
     }
     var setupTasks = 0
-    var listener:NWListener?
+    var listener:JobChannel?
     var windows = [NSWindow]()
     var prefs:NSWindow?
     var standby:NSWindow?
     var receiverStatus:String {
-        guard let listener else { return "Unavailable" }
-        switch listener.state {
-        case .ready: return "Listening"
-        case .failed(_), .cancelled: return "Unavailable"
-        default: return "Starting"
-        }
+        listener != nil && PrintSocket.loaded ? "Listening" : "Unavailable"
     }
-    func startReceiver(attempt:Int = 0) throws {
-        guard receiverStatus == "Unavailable" else { return }
-        listener?.cancel()
-            let params = NWParameters.tcp
-            params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:49371)
-            let server = try NWListener(using:params)
-            listener = server
-            server.newConnectionHandler = { Receiver($0).start() }
-            server.stateUpdateHandler = { [weak server] state in
-                guard let server, self.listener === server else { return }
-                guard case .failed(let error) = state else { return }
-                guard case .posix(.EADDRINUSE) = error else { self.alert(error.localizedDescription); return }
-                if attempt < 3 {
-                    DispatchQueue.main.asyncAfter(deadline:.now()+Double(attempt+1)) {
-                        guard self.listener === server else { return }
-                        do { try self.startReceiver(attempt:attempt+1) }
-                        catch { self.alert(error.localizedDescription) }
-                    }
-                } else {
-                    self.alert("Print receiver unavailable. Another app is using port 49371. Quit other running copies of SimplePrint, then retry in Diagnostics. Don’t send documents until the receiver is listening.")
-                }
-            }
-            server.start(queue:.main)
+    func startReceiver() throws {
+        guard installed() else { return }
+        if listener == nil { listener = try JobChannel() }
+        try PrintSocket.install()
     }
     // Match only our legacy updater's UUID directories, including unlinked bundles.
     static func legacyCopy(_ url:URL?) -> Bool {
@@ -150,7 +134,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do { try updateQueue(allowPrompt:!login) }
             catch { NSLog("SimplePrint printer update pending") }
         }
-        if !exists || !login { settings() }
+        if !exists || (!login && !CommandLine.arguments.contains("--print-job")) { settings() }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         settings()
@@ -217,6 +201,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps:true)
         a.runModal()
     }
+}
+if CommandLine.arguments.contains("--socket-agent") {
+    exit(PrintSocket.serve(agent:true))
+}
+if CommandLine.arguments.contains("--standalone-receiver") {
+    exit(PrintSocket.serve(agent:false))
 }
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--verify-update" {
     try PackageCheck.verifyBuild(CommandLine.arguments[2],version:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as! String)

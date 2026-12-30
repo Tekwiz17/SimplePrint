@@ -25,7 +25,7 @@ brew install --cask tekwiz17/simpleprint/simpleprint
 
 ### First launch
 
-Open **General → Set Up SimplePrint** and approve the administrator prompt. Choose your preferred printer. Enable **Open at login** to keep SimplePrint ready after a restart.
+Open **General → Set Up SimplePrint** and approve the administrator prompt. Choose your preferred printer. The receiver starts on demand while you’re signed in. **Open at login** is optional for the settings app and its background update checks.
 
 SimplePrint runs in the background without a Dock or menu bar icon. Reopen it from Applications to change settings.
 
@@ -35,7 +35,11 @@ SimplePrint runs in the background without a Dock or menu bar icon. Reopen it fr
 
 **What needs permission.** macOS asks for administrator approval to add the system-wide virtual printer. Updating or removing it may prompt again. Everyday printing needs no administrator password.
 
-**Privacy.** Use SimplePrint on a trusted, single-user Mac. The virtual printer sends PDFs to an unauthenticated local socket on `127.0.0.1:49371`. Other local processes can submit jobs or receive them if they take the port while SimplePrint is closed. CUPS may spool documents to disk. Avoid sensitive documents.
+**Local print receiver.** Setup installs `~/Library/LaunchAgents/com.tekwiz17.SimplePrint.plist` for your account. While the agent is loaded, macOS reserves `127.0.0.1:49371` even when the app is closed. The existing CUPS socket queue is unchanged. The reservation does not cover logout, a disabled agent, or a port already held by another process.
+
+**Who can submit.** Before reading PDF bytes, the receiver checks the matching TCP client socket. It accepts UID 0 (root), UID 26 (_lp), or your account. It uses process descriptors when accessible and otherwise checks the kernel’s TCP socket owner. Unknown owners are rejected. The agent hands the accepted descriptor to SimplePrint over a private same-user channel.
+
+**Privacy.** This is not proof that CUPS sent a job. Any program running as an allowed account can submit one, and the queue is system-wide. Use a trusted single-user Mac. **CUPS may spool documents to disk.** Avoid sensitive documents, especially when another user is signed in or the receiver is unavailable.
 
 ### Verify the download
 
@@ -110,10 +114,12 @@ Quit SimpleScan and finish open print jobs first.
 <details>
 <summary>Remove the virtual printer and uninstall both apps</summary>
 
-Finish pending jobs, turn off **Open at login**, then select **General → Manage → Remove SimplePrint Printer**. If the app is already gone, remove just its queue with this command.
+Finish pending jobs, turn off **Open at login**, then select **General → Manage → Remove SimplePrint Printer**. This removes the queue, boots out the agent and deletes its plist. Do this before deleting the app. If the app is already gone, run these commands from the account that set it up. Only remove the queue if it belongs to SimplePrint.
 
 ```sh
 sudo /usr/sbin/lpadmin -x SimplePrint
+/bin/launchctl bootout "gui/$(id -u)/com.tekwiz17.SimplePrint"
+rm -f "$HOME/Library/LaunchAgents/com.tekwiz17.SimplePrint.plist"
 ```
 
 Quit both apps. Run `brew uninstall --cask tekwiz17/simpleprint/simpleprint` for Homebrew, or move SimplePrint.app to the Trash for a direct install. Remove the managed `~/Applications/SimpleScan.app` if installed. Keep your originals in `~/Pictures/SimpleScan`. Physical printer queues remain intact.

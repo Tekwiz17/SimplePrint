@@ -137,3 +137,98 @@ struct ConnectionPanel:View {
         }
     }
 }
+
+
+// The agent accepts TCP. The GUI receives only authenticated file descriptors.
+enum PrintSocket {
+    static let label = "com.tekwiz17.SimplePrint"
+    static let domain = "gui/\(getuid())"
+    static let path = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    static var loaded:Bool {
+        (try? run("/bin/launchctl",["print",domain+"/"+label])) != nil
+    }
+    static func install() throws {
+        let fm = FileManager.default
+        guard Bundle.main.bundleIdentifier == label, let exe = Bundle.main.executableURL,
+              !exe.path.contains("/AppTranslocation/") else {
+            throw Failure("Move SimplePrint to Applications and reopen it to set up printing.")
+        }
+        let config:[String:Any] = [
+            "Label":label, "ProgramArguments":[exe.path,"--socket-agent"],
+            "Sockets":["PrintReceiver":["SockType":"stream","SockFamily":"IPv4",
+                "SockNodeName":"127.0.0.1","SockServiceName":"49371"]]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList:config,format:.xml,options:0)
+        try fm.createDirectory(at:path.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let same = (try? Data(contentsOf:path)) == data
+        if loaded {
+            if same { return }
+            try run("/bin/launchctl",["bootout",domain+"/"+label])
+        }
+        if !same { try data.write(to:path,options:.atomic) }
+        do { try run("/bin/launchctl",["bootstrap",domain,path.path]) }
+        catch {
+            if !same { try? fm.removeItem(at:path) }
+            throw Failure("Couldn’t reserve port 49371. Check Login Items and other running copies, then retry in Diagnostics. "+error.localizedDescription)
+        }
+    }
+    static func remove() throws {
+        if loaded { try run("/bin/launchctl",["bootout",domain+"/"+label]) }
+        if FileManager.default.fileExists(atPath:path.path) { try FileManager.default.removeItem(at:path) }
+    }
+
+    static func serve(agent:Bool) -> Int32 {
+        // launch_activate_socket returns ESRCH only outside launchd.
+        let listener = sp_listener(agent ? 1 : 0)
+        guard listener >= 0 else { return 1 }
+        defer { close(listener) }
+        var event = pollfd(fd:listener,events:Int16(POLLIN),revents:0)
+        while poll(&event,1,agent ? 30000 : -1) > 0 {
+            let job = accept(listener,nil,nil)
+            if job < 0 { if errno == EINTR || errno == EAGAIN { continue }; return 1 }
+            defer { close(job) }
+            guard sp_authorized(job) != 0 else { continue }
+            _ = fcntl(job,F_SETFD,FD_CLOEXEC)
+            var channel = sp_channel(0)
+            if channel < 0 {
+                let bundle = Bundle.main.bundleURL
+                let opener = Process()
+                opener.executableURL = URL(fileURLWithPath:"/usr/bin/open")
+                opener.arguments = ["-g",bundle.path,"--args","--print-job"]
+                do { try opener.run() } catch { continue }
+                for _ in 0..<100 {
+                    usleep(100000)
+                    channel = sp_channel(0)
+                    if channel >= 0 { break }
+                }
+            }
+            if channel >= 0 {
+                _ = sp_transfer(channel,job)
+                close(channel)
+            }
+        }
+        return 0
+    }
+}
+
+final class JobChannel {
+    private let source:DispatchSourceRead
+    init() throws {
+        let fd = sp_channel(1)
+        guard fd >= 0 else { throw Failure("Couldn’t open the private print channel.") }
+        _ = fcntl(fd,F_SETFL,O_NONBLOCK)
+        source = DispatchSource.makeReadSource(fileDescriptor:fd,queue:DispatchQueue(label:"SimplePrint.accept"))
+        source.setCancelHandler { close(fd) }
+        source.setEventHandler {
+            let client = accept(fd,nil,nil)
+            guard client >= 0 else { return }
+            defer { close(client) }
+            _ = fcntl(client,F_SETFL,0)
+            let job = sp_transfer(client,-1)
+            if job >= 0 { Receiver(job).start() }
+        }
+        source.resume()
+    }
+    deinit { source.cancel() }
+}

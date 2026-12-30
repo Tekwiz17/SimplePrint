@@ -1,7 +1,3 @@
-- SimplePrint detects running copies from old update folders and asks before quitting them to free the print receiver.
-- Updates now replace the app in place without keeping a launchable backup. Duplicate launches share one receiver.
-- Merged printers share a custom name across USB and wireless. The connection switch takes up less space.
-- SimpleScan uses matched printer names in more scanner views and gives long labels room to wrap.
-- The scan line now loops while the document is visible and respects Reduce Motion.
-- Keep your printer name when reconnecting a manually linked scanner or renaming a merged printer with USB unplugged.
-- Show only matching USB or network scanners when setting up a specific connection.
+- macOS now reserves the local print port while you’re signed in, even after you quit SimplePrint.
+- SimplePrint checks the connecting account before reading a document and rejects unknown owners.
+- Removing the virtual printer also removes its background receiver.

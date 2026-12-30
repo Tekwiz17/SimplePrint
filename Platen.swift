@@ -1,6 +1,6 @@
 import SwiftUI
 
-// A flatbed drawn at display resolution. The light tracks activity, never percentage.
+// A document drawn at display resolution. The light tracks activity, never percentage.
 struct Platen:View {
     let active:Bool
     let color:Bool
@@ -18,22 +18,13 @@ struct Platen:View {
                 func metal(_ path:Path,_ colors:[Color],_ top:CGFloat,_ bottom:CGFloat) {
                     context.fill(path,with:.linearGradient(Gradient(colors:colors),startPoint:CGPoint(x:180,y:top),endPoint:CGPoint(x:180,y:bottom)))
                 }
-                let frame = shape(44,16,272,288,32)
+                context.translateBy(x:180,y:167)
+                context.scaleBy(x:1.36,y:1.36)
+                context.translateBy(x:-180,y:-148)
+                let page = shape(104,48,152,200,5)
                 var shadow = context
-                shadow.addFilter(.shadow(color:.black.opacity(0.25),radius:17,x:0,y:15))
-                shadow.fill(frame,with:.color(.black.opacity(0.45)))
-                metal(shape(44,25,272,288,32),[.gray,.white,.gray],280,313)
-                metal(frame,[Color(white:0.99),Color(white:0.77),Color(white:0.93)],16,304)
-                context.stroke(frame,with:.color(.white.opacity(0.82)),lineWidth:1.2)
-                let bezel = shape(56,28,248,240,22)
-                metal(bezel,[Color(white:0.09),Color(white:0.24)],28,268)
-                let bed = shape(65,37,230,222,14)
-                metal(bed,[Color(red:0.15,green:0.28,blue:0.32),Color(red:0.36,green:0.56,blue:0.57)],37,259)
-                context.stroke(bed,with:.color(.white.opacity(0.33)),lineWidth:1)
-                for i in 0..<26 {
-                    context.fill(shape(70,CGFloat(48+i*8),i%5 == 0 ? 9 : 4,1,0),with:.color(.white.opacity(0.55)))
-                }
-                let page = shape(104,48,152,200,2)
+                shadow.addFilter(.shadow(color:.black.opacity(0.22),radius:10,x:0,y:6))
+                shadow.fill(page,with:.color(.white))
                 metal(page,[.white,Color(white:0.95)],48,248)
                 let ink:Color = color ? Color(red:0.02,green:0.49,blue:0.53) : .gray
                 context.fill(shape(119,65,48,5,2),with:.color(ink))
@@ -56,14 +47,11 @@ struct Platen:View {
                     context.fill(shape(119,CGFloat(177+i*9),i == 5 ? 77 : 122,3,1.5),with:.color(.gray.opacity(0.38)))
                 }
                 let phase = active && !reduceMotion ? 0.5+0.49*sin(time.date.timeIntervalSinceReferenceDate*2.1) : 0.61
-                let y = 43+CGFloat(phase)*208
+                let y = 48+CGFloat(phase)*200
                 var light = context
-                light.clip(to:bed)
                 light.addFilter(.shadow(color:.cyan,radius:6))
-                light.fill(shape(65,y-2,230,4,2),with:.color(.cyan))
-                light.fill(shape(65,y-1,230,2,1),with:.color(.white))
-                context.fill(shape(150,284,60,4,2),with:.color(.black.opacity(0.22)))
-                context.fill(shape(274,282,9,9,4.5),with:.color(active ? .cyan : .teal))
+                light.fill(shape(95,y-2,170,4,2),with:.color(.cyan))
+                light.fill(shape(95,y-1,170,2,1),with:.color(.white))
             }
         }.aspectRatio(360/334,contentMode:.fit).accessibilityHidden(true)
     }

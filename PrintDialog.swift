@@ -76,8 +76,7 @@ struct Destination: View {
             let group = p.routes(devices)
             if group.count == 1 { return true }
             if group.contains(where:{$0.id == name}) { return p.id == name }
-            let saved = UserDefaults.standard.string(forKey:"route."+(p.routeKey(devices) ?? ""))
-            return p.id == (group.first(where:{$0.id == saved}) ?? group[0]).id
+            return p.id == group[0].preferredRoute(devices).id
         }
     }
     private func choose(_ p:Printer) {
@@ -165,12 +164,18 @@ struct Destination: View {
                     }.frame(height:min(320,CGFloat(grouped.count)*66))
                 }.padding(18).frame(width:340)
             }
-            if let p = devices.first(where:{$0.id == name}), p.routes(devices).count > 1 {
-                Picker("Connection",selection:Binding(get:{name},set:{ id in
-                    if let option = devices.first(where:{$0.id == id}) { choose(option) }
-                })) {
-                    ForEach(p.routes(devices)) { option in Text(option.route).tag(option.id) }
-                }.pickerStyle(.segmented)
+            if let p = devices.first(where:{$0.id == name}), p.routes(devices).count > 1 || p.rememberedPeer(devices) != nil {
+                HStack {
+                    Text("Connection")
+                    Spacer()
+                    ForEach(["Network","USB"],id:\.self) { kind in
+                        let option = p.routes(devices).first { $0.connection == kind }
+                        Button(kind) { if let option { choose(option) } }
+                            .buttonStyle(.bordered).tint(option?.id == name ? Color.accentColor : Color.secondary)
+                            .disabled(option?.available != true)
+                            .help(option?.available == true ? "Use "+kind : kind+" unavailable")
+                    }
+                }
             }
             if loaded && devices.isEmpty {
                 Button("Add a printer in SimplePrint Settings…") { app.settings() }.buttonStyle(.link)
@@ -198,8 +203,15 @@ struct Destination: View {
         guard !refreshing else { return }
         refreshing = true
         DispatchQueue.global().async {
-            let found = printers()
+            let found = livePrinters()
             DispatchQueue.main.async {
+                if !loaded, let initial = found.first(where:{$0.id == name}),
+                   let key = initial.routeKey(found), UserDefaults.standard.string(forKey:"defaultRoute."+key) != nil {
+                    name = initial.preferredRoute(found).id
+                }
+                if !found.contains(where:{$0.id == name}), let peer = found.first(where:{
+                    $0.rememberedPeer(found) != nil && UserDefaults.standard.dictionary(forKey:$0.pairStorage)?["id"] as? String == name
+                }) { name = peer.id }
                 selection(found.first { $0.id == name })
                 devices = found
                 loaded = true
@@ -735,7 +747,7 @@ struct Job: View {
         busy = true
         DispatchQueue.global().async {
             do {
-                guard printers().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
+                guard livePrinters().contains(where:{$0.id == queue && $0.available}) else { throw Failure("Printer unavailable. Refresh and choose a printer.") }
                 let data:Data
                 if quick != nil {
                     data = try quickPrintPDF(input,format:format)

@@ -121,3 +121,22 @@ struct SupplyView:View {
         }.padding(.vertical,4)
     }
 }
+
+extension Printer {
+    var pairStorage:String { "mergedRoute."+id }
+    func rememberPair(_ other:Printer) {
+        UserDefaults.standard.set(["id":other.id,"model":modelKey,"route":other.connection,"selfRoute":connection],forKey:pairStorage)
+    }
+    func rememberedPeer(_ list:[Printer]) -> String? {
+        guard let entry = UserDefaults.standard.dictionary(forKey:pairStorage) as? [String:String],
+              entry["model"] == modelKey, entry["selfRoute"] == connection,
+              let key = entry["id"], !list.contains(where:{$0.id == key}) else { return nil }
+        return entry["route"]
+    }
+    func preferredRoute(_ list:[Printer]) -> Printer {
+        let group = routes(list)
+        let key = routeKey(list) ?? ""
+        let saved = UserDefaults.standard.string(forKey:"defaultRoute."+key) ?? UserDefaults.standard.string(forKey:"route."+key)
+        return group.first(where:{$0.id == saved}) ?? self
+    }
+}

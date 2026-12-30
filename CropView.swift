@@ -1,3 +1,4 @@
+import Vision
 import SwiftUI
 import PDFKit
 
@@ -6,7 +7,27 @@ struct CropView:View {
     let commit:(CGRect)->Void
     @State private var frame = CGRect(x:0,y:0,width:1,height:1)
     @State private var start:CGRect?
+    @State private var finding = false
+    @State private var missed = false
     @State private var image:NSImage?
+    private func detect() {
+        guard let cg = image?.cgImage(forProposedRect:nil,context:nil,hints:nil) else { return }
+        finding = true
+        missed = false
+        Task {
+            let result = await Task.detached(priority:.userInitiated) { () -> CGRect? in
+                let request = VNDetectDocumentSegmentationRequest()
+                try? VNImageRequestHandler(cgImage:cg,options:[:]).perform([request])
+                guard let observation = request.results?.first else { return nil }
+                let box = observation.boundingBox
+                guard box.width > 0.08 && box.height > 0.08 else { return nil }
+                return CGRect(x:box.minX,y:1-box.maxY,width:box.width,height:box.height)
+                    .insetBy(dx:-0.006,dy:-0.006).intersection(CGRect(x:0,y:0,width:1,height:1))
+            }.value
+            finding = false
+            if let result { frame = result } else { missed = true }
+        }
+    }
     static func convert(_ r:CGRect,_ b:CGRect,_ rotation:Int) -> CGRect {
         let n:CGRect
         switch (rotation+360)%360 {
@@ -65,19 +86,20 @@ struct CropView:View {
                             Rectangle().frame(width:size.width*frame.width,height:size.height*frame.height)
                                 .position(x:size.width*frame.midX,y:size.height*frame.midY)
                         }
-                        overlay(size)
+                        overlay(size).disabled(finding)
                     }.frame(width:size.width,height:size.height).position(x:area.size.width/2,y:area.size.height/2)
                 }
             }.padding(20)
             HStack {
-                Text("Drag the handles to resize or move the frame.").foregroundStyle(.secondary)
+                Text(missed ? "No edges found. Adjust manually." : "Drag the handles to resize.").foregroundStyle(.secondary)
                 Spacer()
+                Button(finding ? "Finding…" : "Find Edges",action:detect).disabled(finding)
                 Button("Reset") { frame = CGRect(x:0,y:0,width:1,height:1) }
                 Button("Apply Crop") {
                     let page = item.output()
                     commit(Self.convert(frame,page.bounds(for:.cropBox),page.rotation))
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-            }.padding(.horizontal,20)
+            }.disabled(finding).padding(.horizontal,20)
         }.onAppear { image = item.output().thumbnail(of:NSSize(width:1500,height:1500),for:.cropBox) }
     }
 }

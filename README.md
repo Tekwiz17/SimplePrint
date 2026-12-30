@@ -11,7 +11,7 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 3. Select **Add SimplePrint Printer** and approve the administrator prompt.
 4. Pick your usual physical printer and enable **Open at login**. Close Settings to leave the receiver running.
 
-**Updating** · Install 0.2.6 manually once. From then on, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The previous app stays in ~/Library/Application Support/SimplePrint/Backups. If reopening fails, quit the app and copy the previous version back into Applications. Remove old backups manually when no longer needed. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
+**Updating** · Install 0.2.6 manually once. From then on, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater keeps a temporary rollback copy during installation and clears older updater-created app copies on launch. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
 ## SimplePrint
 
@@ -163,3 +163,5 @@ Copyright © 2026 Tekwiz17. SimplePrint is distributed under the [GNU Affero Gen
 ## Scanner dependencies
 
 The separate scanimage executable uses SANE backends 1.4.0 and libjpeg-turbo 3.2.2. The build downloads checksum-pinned sources and builds both architectures locally on GitHub Actions. No Homebrew installation is required on the user's Mac. Corresponding upstream source archives are included in ScannerSources.zip on the release page, with build instructions in scanner-build.sh. See SimpleScan.app/Contents/Resources/ScannerLicenses for third-party notices. This software is based in part on the work of the Independent JPEG Group.
+
+In SimpleScan, **Find Edges** suggests a crop on your Mac. Adjust the handles before applying. In Save PDF, enable **Make text searchable on this Mac** to request OCR. Results depend on scan quality. Cropping does not redact content.

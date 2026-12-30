@@ -34,6 +34,7 @@ struct SettingsPane:View {
     @State var note = ""
     @State var pane:Pane? = .general
     @State var removing = false
+    @State private var columns = NavigationSplitViewVisibility.all
     @State var list:[Printer] = []
     @State var loading = true
     @State private var connection:Printer?
@@ -45,7 +46,7 @@ struct SettingsPane:View {
     let repo = "https://github.com/Tekwiz17/SimplePrint"
     var current:Pane { pane ?? .general }
     var body:some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility:$columns) {
             List(selection:$pane) {
                 Section {
                     ForEach([Pane.general,.presets],id:\.self) { item in
@@ -62,7 +63,7 @@ struct SettingsPane:View {
                         Label(item.rawValue,systemImage:item.symbol).badge(item == .updates && updates.release != nil ? 1 : 0).tag(item)
                     }
                 }
-            }.listStyle(.sidebar).controlSize(.large)
+            }.toolbar(removing:.sidebarToggle).listStyle(.sidebar).controlSize(.large)
             .safeAreaInset(edge:.bottom) {
                 VStack(spacing:10) {
                     Button { ScanHelper.refresh(open:true) } label: {
@@ -79,6 +80,9 @@ struct SettingsPane:View {
         } detail: {
             VStack(alignment:.leading,spacing:0) {
                 HStack {
+                    Button { columns = columns == .detailOnly ? .all : .detailOnly } label: {
+                        Image(systemName:"sidebar.left").frame(width:26,height:26)
+                    }.buttonStyle(.borderless).help("Toggle sidebar").accessibilityLabel("Toggle sidebar")
                     if current == .drivers && (driverStore.selected != nil || driverStore.browsing) {
                         Button(action:driverStore.back) { Image(systemName:"chevron.left").frame(width:24,height:24) }
                             .buttonStyle(.borderless).disabled(driverStore.busy).help("Back").accessibilityLabel("Back")
@@ -91,6 +95,17 @@ struct SettingsPane:View {
                             .buttonStyle(.borderless).help("Refresh printer status").accessibilityLabel("Refresh printer status")
                     }
                 }.padding(.horizontal,22).padding(.top,16).padding(.bottom,4)
+                if current != .updates, let release = updates.release {
+                    HStack {
+                        Image(systemName:"arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                        Text("SimplePrint and SimpleScan "+release.version+" available").font(.callout)
+                        Spacer()
+                        Button("Review") { pane = .updates }
+                    }.padding(12).glassPanel(14).padding(.horizontal,20).padding(.top,8)
+                }
+                if active && pending && current != .general {
+                    Button("Virtual printer update pending · Open General") { pane = .general }.buttonStyle(.link).padding(.horizontal,22)
+                }
                 Form { content }.formStyle(.grouped).id(current)
                 if !note.isEmpty {
                     HStack { Text(note).textSelection(.enabled); Spacer(); Button("Dismiss") { note = "" } }.padding()
@@ -102,6 +117,10 @@ struct SettingsPane:View {
                 let snapshot = await Task.detached(priority:.utility) { PrinterSnapshot() }.value
                 if Task.isCancelled { return }
                 list = snapshot.devices
+                for device in list where device.connection == "Network" {
+                    if let usb = device.routes(list).first(where:{$0.connection == "USB"}),
+                       device.rememberedPeer([]) == nil { device.rememberPair(usb); usb.rememberPair(device) }
+                }
                 count = snapshot.jobs
                 active = snapshot.active
                 pending = needsUpdate()
@@ -256,6 +275,14 @@ struct SettingsPane:View {
                 let group = p.routes(list)
                 DisclosureGroup {
                     if group.count > 1 {
+                        Picker("Default connection",selection:Binding(get:{p.preferredRoute(list).id},set:{ id in
+                            guard let key = p.routeKey(list) else { return }
+                            UserDefaults.standard.set(id,forKey:"defaultRoute."+key)
+                            if group.contains(where:{$0.id == name}) { name = id }
+                            refreshID = UUID()
+                        })) {
+                            ForEach(group) { device in Text(device.route).tag(device.id) }
+                        }.pickerStyle(.segmented)
                         ForEach(group) { device in
                             DisclosureGroup(device.route) { details(device) }
                         }
@@ -281,6 +308,12 @@ struct SettingsPane:View {
     }
     func pair(_ printer:Printer,_ enabled:Bool) {
         guard let other = printer.candidate(list) else { return }
+        if enabled { printer.rememberPair(other); other.rememberPair(printer) }
+        else {
+            UserDefaults.standard.removeObject(forKey:printer.pairStorage)
+            UserDefaults.standard.removeObject(forKey:other.pairStorage)
+            UserDefaults.standard.removeObject(forKey:"defaultRoute."+printer.pairKey(other))
+        }
         UserDefaults.standard.set(enabled,forKey:printer.pairKey(other))
         list = Array(list)
     }

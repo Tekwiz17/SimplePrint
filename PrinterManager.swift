@@ -1,3 +1,4 @@
+import IOKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PDFKit
@@ -35,6 +36,7 @@ extension Printer {
         }.joined(separator:" · ")
     }
     var status:String {
+        if options["simpleprint-usb"] == "missing" { return "Offline" }
         let reasons = options["printer-state-reasons"] ?? ""
         if ["offline","not-connected","printer-unreachable","connecting-to-device","shutdown"].contains(where:{ reasons.contains($0) }) { return "Offline" }
         if reasons.contains("media-jam") { return "Paper jam" }
@@ -95,5 +97,30 @@ struct PrinterSnapshot {
             }
         }
         jobs = totals
+    }
+}
+
+func livePrinters() -> [Printer] {
+    let queues = printers()
+    guard queues.contains(where:{$0.connection == "USB"}) else { return queues }
+    var iterator:io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault,IOServiceMatching("IOUSBHostDevice"),&iterator) == KERN_SUCCESS else { return queues }
+    defer { IOObjectRelease(iterator) }
+    var serials = Set<String>()
+    while true {
+        let device = IOIteratorNext(iterator)
+        if device == 0 { break }
+        defer { IOObjectRelease(device) }
+        if let value = IORegistryEntryCreateCFProperty(device,"USB Serial Number" as CFString,kCFAllocatorDefault,0)?.takeRetainedValue() as? String {
+            serials.insert(value.lowercased())
+        }
+    }
+    return queues.map { p in
+        guard p.connection == "USB",
+              let serial = URLComponents(string:p.address)?.queryItems?.first(where:{$0.name == "serial"})?.value,
+              serial.count >= 5, Set(serial).count > 1, serial != "unknown", !serials.contains(serial) else { return p }
+        var options = p.options
+        options["simpleprint-usb"] = "missing"
+        return Printer(id:p.id,options:options,standard:p.standard)
     }
 }

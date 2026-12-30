@@ -37,10 +37,10 @@ struct Sheet: Identifiable {
             return Sheet(page:page)
         }
     }
-    static func pdf(_ pages:[Sheet]) throws -> Data {
+    static func pdf(_ pages:[Sheet],searchable:Bool = false) throws -> Data {
         let doc = PDFDocument()
         for item in pages { doc.insert(item.output(),at:doc.pageCount) }
-        guard !pages.isEmpty, let data = doc.dataRepresentation() else { throw CocoaError(.fileWriteUnknown) }
+        guard !pages.isEmpty, let data = doc.dataRepresentation(options:searchable ? [.saveTextFromOCROption:true] : [:]) else { throw CocoaError(.fileWriteUnknown) }
         return data
     }
 }
@@ -273,16 +273,21 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { add(panel.urls); if !pages.isEmpty { scanning = false } }
     }
-    func writePDF(to url:URL) throws {
-        try Sheet.pdf(pages).write(to:url,options:.atomic)
+    func writePDF(to url:URL,searchable:Bool = false) throws {
+        try Sheet.pdf(pages,searchable:searchable).write(to:url,options:.atomic)
         saved = marks
     }
     func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Scan.pdf"
+        let search = NSButton(checkboxWithTitle:"Make text searchable on this Mac",target:nil,action:nil)
+        search.state = UserDefaults.standard.bool(forKey:"scanOCR") ? .on : .off
+        search.sizeToFit()
+        panel.accessoryView = search
+        panel.isExtensionHidden = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try writePDF(to:url) }
+        do { try writePDF(to:url,searchable:search.state == .on); UserDefaults.standard.set(search.state == .on,forKey:"scanOCR") }
         catch { warning = error.localizedDescription }
     }
 }
@@ -484,6 +489,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(model.pages[0].output().bounds(for:.cropBox) == region)
             model.restore()
             precondition(model.pages[0].crop == nil)
+            let searchableData = try! Sheet.pdf(pages,searchable:true)
+            precondition(PDFDocument(data:searchableData)?.pageCount == pages.count)
             model.pending = [a,b]
             model.accept(all:true)
             precondition(model.pending.isEmpty && model.pages.count == 3)

@@ -99,10 +99,33 @@ enum PackageCheck {
     @Published var checked = UserDefaults.standard.object(forKey:"checkedRelease") as? Date
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
     private let session = URLSession(configuration:.ephemeral)
+    nonisolated static func clearPrevious(_ current:String) {
+        let fm = FileManager.default
+        guard let support = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask).first,
+              let version = ReleaseInfo.parts(current) else { return }
+        let root = support.appendingPathComponent("SimplePrint/Backups")
+        guard root.resolvingSymlinksInPath().path == support.resolvingSymlinksInPath().appendingPathComponent("SimplePrint/Backups").path,
+              let dirs = try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil) else { return }
+        for dir in dirs where UUID(uuidString:dir.lastPathComponent) != nil {
+            let old = dir.appendingPathComponent("SimplePrint.app")
+            guard old.resolvingSymlinksInPath().path == old.standardizedFileURL.path,
+                  old.path != Bundle.main.bundleURL.resolvingSymlinksInPath().path,
+                  let plist = NSDictionary(contentsOf:old.appendingPathComponent("Contents/Info.plist")),
+                  plist["CFBundleIdentifier"] as? String == "com.tekwiz17.SimplePrint",
+                  plist["CFBundleExecutable"] as? String == "SimplePrint",
+                  let v = plist["CFBundleShortVersionString"] as? String,
+                  let parts = ReleaseInfo.parts(v), parts.lexicographicallyPrecedes(version) else { continue }
+            try? fm.removeItem(at:old)
+            _ = rmdir(dir.path)
+        }
+    }
     func schedule() {
+        let current = version
+        DispatchQueue.global(qos:.utility).async { Self.clearPrevious(current) }
+        UserDefaults.standard.removeObject(forKey:"lastBackup")
         Task {
             while !Task.isCancelled {
-                if UserDefaults.standard.bool(forKey:"dailyUpdates"), Date().timeIntervalSince(checked ?? .distantPast) >= 86400 { check() }
+                if UserDefaults.standard.bool(forKey:"dailyUpdates"), Date().timeIntervalSince(checked ?? .distantPast) >= 86400 || (release == nil && UserDefaults.standard.bool(forKey:"releasePending")) { check() }
                 try? await Task.sleep(nanoseconds:3_600_000_000_000)
             }
         }
@@ -123,6 +146,7 @@ enum PackageCheck {
                 let newer = try item.newer(than:version)
                 if newer { _ = try item.archive() }
                 release = newer ? item : nil
+                UserDefaults.standard.set(newer,forKey:"releasePending")
                 checked = Date()
                 UserDefaults.standard.set(checked,forKey:"checkedRelease")
                 message = newer ? "Version \(item.version) is available." : "SimplePrint is up to date."
@@ -172,7 +196,8 @@ enum PackageCheck {
                     try restart.run()
                 }
                 catch { try PackageCheck.swap(target,staged); throw error }
-                UserDefaults.standard.set(folder.path,forKey:"lastBackup")
+                try? fm.removeItem(at:folder)
+                UserDefaults.standard.removeObject(forKey:"releasePending")
                 NSApp.terminate(nil)
             } catch { message = error.localizedDescription }
         }
@@ -182,7 +207,8 @@ enum PackageCheck {
 struct UpdatesPane:View {
     @ObservedObject var center = UpdateCenter.shared
     @AppStorage("dailyUpdates") var daily = false
-    @AppStorage("lastBackup") var backup = ""
+    @State private var scanVersion = ""
+    @State private var queueStatus = "Checking…"
     @State private var confirm = false
     var body:some View {
         Section {
@@ -207,22 +233,30 @@ struct UpdatesPane:View {
             if let date = center.checked { LabeledContent("Last checked",value:date.formatted()) }
         }
         Section {
-            Toggle("Check daily",isOn:$daily).toggleStyle(.switch)
+            Toggle("Check for updates in the background daily",isOn:$daily).toggleStyle(.switch)
                 .onChange(of:daily) { _,on in if on { center.check() } }
         } footer: {
             Text("Checks GitHub while SimplePrint is running. Downloads and restarts require confirmation.")
         }
         Section {
             Link("GitHub Releases",destination:URL(string:ReleaseInfo.base)!)
-            if !backup.isEmpty && FileManager.default.fileExists(atPath:backup) {
-                Button("Show previous version in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath:backup)) }
+            LabeledContent("SimpleScan",value:scanVersion)
+            LabeledContent("Virtual printer",value:queueStatus)
+        }.task {
+            queueStatus = await Task.detached { !installed() ? "Not installed" : needsUpdate() ? "Update in General" : "Current" }.value
+            while !Task.isCancelled {
+                let destination = ScanHelper.destination
+                if let info = try? ScanHelper.metadata(destination), let v = info["CFBundleShortVersionString"] as? String {
+                    scanVersion = v == center.version ? v : ScanHelper.running ? "Quit SimpleScan to update" : "Open SimpleScan to refresh"
+                } else { scanVersion = FileManager.default.fileExists(atPath:destination.path) ? "Separate copy" : "Bundled · "+center.version }
+                try? await Task.sleep(nanoseconds:3_000_000_000)
             }
         }
         .alert("Install SimplePrint \(center.release?.version ?? "")?",isPresented:$confirm) {
             Button("Cancel",role:.cancel) {}
             Button("Install & Restart") { center.install() }
         } message: {
-            Text("SimplePrint will download the GitHub release, verify its checksum, keep the current app as a backup and reopen. This build is ad-hoc signed and not notarized.")
+            Text("SimplePrint will download the GitHub release, verify its checksum, refresh the managed SimpleScan copy and reopen. Quit SimpleScan first. Old versions are removed after installation. This build is ad-hoc signed and not notarized.")
         }
     }
 }

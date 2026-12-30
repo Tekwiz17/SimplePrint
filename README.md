@@ -13,7 +13,10 @@ In General choose **Preferred printer**, including offline queues, or **None**. 
 1. Install **SimplePrint.app** from SimplePrint.zip. From SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). The first click sets up the bundled scanner in **~/Applications** for your account and launches it. No second download.
 2. Connect by USB or join the same network and allow Local Network access. SimpleScan checks SimplePrint’s printers for scan support and also finds nearby scanners. **Auto-connect** selects a single scanner on first use and remembers your choice. If several appear, click the one you want. Use **Change** or **Change Scanner** to switch or turn off auto-connect.
 3. Scan a page, check the preview and click **Add Page**. Originals stay in **Pictures/SimpleScan**. The folder button opens that folder. **Add PDF or Image** appears in Review after the first page.
-4. In **Review**, drag pages into order, rotate or remove pages, then choose **Save PDF** (⌘S). Removing a page leaves the original file intact.
+4. In **Review**, drag pages into order, crop or rotate a page, or remove it. Use **Scan Next** to return to the scanner. If a scan returns several pages, **Add All** accepts the remaining previews in order.
+5. Save with **Save PDF** (⌘S). **New Document** (⌘N) starts another PDF with the current scanner and asks about unsaved edits first.
+
+**Undo and redo** — Use the toolbar arrows (⌘Z and ⇧⌘Z) for up to 30 recent edits, including imports and page removal. Undoing an addition removes it from the document. Redo restores it. Original files stay on disk. Starting a new document clears the history.
 
 After setup you can quit SimplePrint and launch SimpleScan from Finder (Go → Go to Folder → `~/Applications`), Spotlight, Launchpad where available, or Apps on macOS 26. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**. Indexing can take time.
 
@@ -109,7 +112,7 @@ Click **ⓘ** beside Destination to see the queue, connection, model, status and
 
 ### Edit pages
 
-Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Drag it onto another thumbnail to move it to that position. Undo restores the last edit. Reset clears manual changes. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
+Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Drag it onto another thumbnail to move it to that position. The arrow buttons undo and redo up to 30 recent edits. Reset clears manual changes and can itself be undone. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
 
 **Skip blank pages** scans locally when enabled. The scan keeps pages with text, annotations or visible marks. Check the thumbnails before printing, especially for faint scans and intentional blank backs. Click a skipped page to restore it.
 

@@ -47,21 +47,93 @@ struct Sheet: Identifiable {
 
 final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScannerDeviceViewDelegate {
     let browser = ICDeviceBrowser()
-        @Published var pending = [Sheet]()
-        @Published var resolved = [String:String]()
-        private var resolver = ScanResolver()
-        func stage(_ file:URL) throws {
-            let batch = try Sheet.read(file)
-            pending += batch
+    @Published var pending = [Sheet]()
+    @Published var resolved = [String:String]()
+    private var resolver = ScanResolver()
+    func stage(_ file:URL) throws {
+        pending += try Sheet.read(file)
+    }
+
+    struct Snapshot {
+        let pages:[Sheet]
+        let selection:UUID?
+    }
+    private struct Mark:Equatable {
+        let id:UUID
+        let angle:Int
+        let crop:CGRect?
+    }
+    private var marks:[Mark] { pages.map { Mark(id:$0.id,angle:$0.angle,crop:$0.crop) } }
+    @Published private var saved = [Mark]()
+    var dirty:Bool { !pages.isEmpty && marks != saved }
+    private var snapshot:Snapshot { Snapshot(pages:pages,selection:selection) }
+    @Published private var history = EditHistory<Snapshot>()
+    var canUndo:Bool { history.canUndo }
+    var canRedo:Bool { history.canRedo }
+    private func record() {
+        let before = snapshot
+        history.record(before)
+    }
+    func restore(redo:Bool = false) {
+        guard pending.isEmpty else { return }
+        let now = snapshot
+        let target = redo ? history.redo(now) : history.undo(now)
+        guard let target else { return }
+        pages = target.pages
+        selection = target.selection ?? pages.first?.id
+        scanning = pages.isEmpty
+    }
+    func accept(all:Bool = false) {
+        guard !pending.isEmpty else { return }
+        record()
+        let count = all ? pending.count : 1
+        selection = pending.first?.id
+        pages.append(contentsOf:pending.prefix(count))
+        pending.removeFirst(count)
+        if pending.isEmpty { scanning = false }
+    }
+    func move(_ from:IndexSet,to:Int) {
+        record()
+        pages.move(fromOffsets:from,toOffset:to)
+    }
+    func rotate(_ delta:Int) {
+        guard let index else { return }
+        record()
+        pages[index].angle = (pages[index].angle + delta + 360) % 360
+    }
+    func crop(_ id:UUID,to rect:CGRect?) {
+        guard let index, pages[index].id == id, pages[index].crop != rect else { return }
+        record()
+        pages[index].crop = rect
+    }
+    func removePage() {
+        guard let index else { return }
+        record()
+        pages.remove(at:index)
+        selection = pages.isEmpty ? nil : pages[min(index,pages.count-1)].id
+        scanning = pages.isEmpty
+    }
+    func newDocument() {
+        guard pending.isEmpty else { return }
+        if dirty {
+            let alert = NSAlert()
+            alert.messageText = "Save this document first?"
+            alert.informativeText = "Starting a new document clears page edits. Original scans stay in Pictures/SimpleScan."
+            alert.addButton(withTitle:"Save PDF…")
+            alert.addButton(withTitle:"Cancel")
+            alert.addButton(withTitle:"Discard Edits")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: save(); guard !dirty else { return }
+            case .alertThirdButtonReturn: break
+            default: return
+            }
         }
-        func accept() {
-            guard !pending.isEmpty else { return }
-            let page = pending.removeFirst()
-            pages.append(page)
-            selection = page.id
-            dirty = true
-            if pending.isEmpty { scanning = false }
-        }
+        history = EditHistory<Snapshot>()
+        pages = []
+        selection = nil
+        saved = []
+        scanning = true
+    }
     @Published var queues = [Printer]()
     @Published var looking = false
     private var refreshTask:Task<Void,Never>?
@@ -153,7 +225,6 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
     @Published var selection: UUID?
     @Published var warning: String?
     @Published var scanning = true
-    @Published var dirty = false
     var index:Int? { pages.firstIndex { $0.id == selection } }
     func start() {
         guard browser.delegate == nil else { return }
@@ -186,12 +257,13 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         warning = error?.localizedDescription
     }
     func add(_ urls:[URL]) {
+        var recorded = false
         for url in urls {
             do {
                 let batch = try Sheet.read(url)
+                if !recorded { record(); recorded = true }
                 pages += batch
                 selection = batch.first?.id
-                dirty = true
             } catch { warning = "Couldn’t open " + url.lastPathComponent + ". Try an unlocked PDF or image." }
         }
     }
@@ -201,12 +273,16 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { add(panel.urls); if !pages.isEmpty { scanning = false } }
     }
+    func writePDF(to url:URL) throws {
+        try Sheet.pdf(pages).write(to:url,options:.atomic)
+        saved = marks
+    }
     func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Scan.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try Sheet.pdf(pages).write(to:url,options:.atomic); dirty = false }
+        do { try writePDF(to:url) }
         catch { warning = error.localizedDescription }
     }
 }
@@ -250,6 +326,65 @@ struct Review: NSViewRepresentable {
     func updateNSView(_ view:PDFView,context:Context) {}
 }
 
+private struct PageThumbnail:View, Equatable {
+    let item:Sheet
+    static func == (lhs:Self,rhs:Self) -> Bool {
+        lhs.item.id == rhs.item.id && lhs.item.angle == rhs.item.angle && lhs.item.crop == rhs.item.crop
+    }
+    var body:some View {
+        Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
+            .resizable().scaledToFit().frame(width:54,height:66).shadow(radius:1)
+            .accessibilityHidden(true)
+    }
+}
+
+struct ReviewDesk:View {
+    @ObservedObject var model:Studio
+    @State private var cropping = false
+    let item:Sheet
+    let position:Int
+    var body:some View {
+        VStack(spacing:0) {
+            if cropping {
+                Text("Drag over the area to keep.").foregroundStyle(.secondary).padding(.top,8)
+                CropView(item:item) { rect in
+                    model.crop(item.id,to:rect)
+                    cropping = false
+                }
+            } else {
+                Review(sheet:item).id("\(item.id)-\(item.angle)-\(String(describing:item.crop))")
+            }
+            HStack(spacing:10) {
+                if cropping {
+                    Button("Cancel Crop") { cropping = false }.keyboardShortcut(.cancelAction)
+                } else {
+                    Button { cropping = true } label: { Label("Crop",systemImage:"crop") }
+                    if item.crop != nil {
+                        Button { model.crop(item.id,to:nil) } label: { Image(systemName:"crop.rotate") }
+                            .help("Reset crop").accessibilityLabel("Reset crop")
+                    }
+                    Button { model.rotate(-90) } label: { Image(systemName:"rotate.left") }
+                        .help("Rotate left").accessibilityLabel("Rotate left")
+                    Button { model.rotate(90) } label: { Image(systemName:"rotate.right") }
+                        .help("Rotate right").accessibilityLabel("Rotate right")
+                    Divider().frame(height:18)
+                    Button { model.removePage() } label: { Image(systemName:"trash") }
+                        .help("Remove page").accessibilityLabel("Remove page")
+                }
+                Spacer()
+                Text("Page \(position+1) of \(model.pages.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                if !cropping {
+                    Button("Scan Next",systemImage:"scanner") { model.scanning = true }
+                    Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s")
+                }
+            }.controlSize(.regular).padding(14).glassPanel(20).padding(12)
+        }
+        .onChange(of:item.angle) { _,_ in cropping = false }
+        .onChange(of:item.crop) { _,_ in cropping = false }
+    }
+}
+
 struct Workspace: View {
     @ObservedObject var model:Studio
     @StateObject private var direct = DirectScanner()
@@ -264,11 +399,10 @@ struct Workspace: View {
             })) {
                 ForEach(Array(model.pages.enumerated()),id:\.element.id) { i,item in
                     HStack(spacing:12) {
-                        Image(nsImage:item.output().thumbnail(of:NSSize(width:108,height:132),for:.cropBox))
-                            .resizable().scaledToFit().frame(width:54,height:66).shadow(radius:1)
+                        PageThumbnail(item:item).equatable()
                         Text("Page \(i+1)").monospacedDigit()
                     }.padding(.vertical,4).tag(item.id)
-                }.onMove { from,to in model.pages.move(fromOffsets:from,toOffset:to); model.dirty = true }
+                }.onMove { from,to in model.move(from,to:to) }
             }.listStyle(.sidebar).disabled(!model.pending.isEmpty || direct.busy)
             .safeAreaInset(edge:.bottom) {
                 if !model.pages.isEmpty && !model.scanning && model.pending.isEmpty { Button("Add PDF or Image…",systemImage:"plus",action:model.choose).keyboardShortcut("o").help("Combine existing PDFs and images with your scans in one PDF.").padding(12) }
@@ -281,33 +415,20 @@ struct Workspace: View {
                 } else if model.scanning {
                     ScanDesk(model:model,direct:direct,catalog:catalog)
                 } else if let i = model.index {
-                    Review(sheet:model.pages[i]).id("\(model.pages[i].id)-\(model.pages[i].angle)")
+                    ReviewDesk(model:model,item:model.pages[i],position:i).id(model.pages[i].id)
                 } else {
                     ContentUnavailableView("Select a page",systemImage:"doc")
                 }
-                if !model.pages.isEmpty && model.pending.isEmpty && !model.scanning {
-                HStack(spacing:12) {
-                    if !model.scanning, let i = model.index {
-                        Button("Rotate",systemImage:"rotate.right") {
-                            model.pages[i].angle = (model.pages[i].angle+90)%360
-                            model.dirty = true
-                            model.scanning = false
-                        }
-                        Button("Remove",systemImage:"minus.circle") {
-                            model.pages.remove(at:i)
-                            model.selection = model.pages.isEmpty ? nil : model.pages[min(i,model.pages.count-1)].id
-                            model.dirty = !model.pages.isEmpty
-                            if model.pages.isEmpty { model.scanning = true }
-                        }
-                    }
-                    Spacer()
-                    Text(model.pages.count == 1 ? "1 page" : "\(model.pages.count) pages").foregroundStyle(.secondary)
-                    Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(model.pages.isEmpty)
-                }.padding(.horizontal,16).padding(.vertical,10).glassPanel(20).padding(12)
-                }
             }
             .toolbar {
-                
+                if model.pending.isEmpty && (!model.pages.isEmpty || model.canUndo || model.canRedo) {
+                    Button("New Document",systemImage:"doc.badge.plus",action:model.newDocument)
+                        .keyboardShortcut("n").disabled(direct.busy).help("New document (⌘N)")
+                    Button("Undo",systemImage:"arrow.uturn.backward") { model.restore() }
+                        .keyboardShortcut("z").disabled(!model.canUndo || direct.busy).help("Undo (⌘Z)")
+                    Button("Redo",systemImage:"arrow.uturn.forward") { model.restore(redo:true) }
+                        .keyboardShortcut("z",modifiers:[.command,.shift]).disabled(!model.canRedo || direct.busy).help("Redo (⇧⌘Z)")
+                }
                 if !model.pages.isEmpty && model.pending.isEmpty {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
@@ -323,6 +444,11 @@ struct Workspace: View {
                     let caps = "<ScannerCapabilities><PlatenInputCaps><XResolution>150</XResolution><XResolution>300</XResolution><ColorMode>RGB24</ColorMode><ColorMode>Grayscale8</ColorMode></PlatenInputCaps></ScannerCapabilities>"
                     direct.displayName = "Office scanner"
                     direct.profile = try! ScanProfile(ScanLink.address("192.168.1.10",wsd:false),ScanXML(Data(caps.utf8)))
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.2) {
+                    model.pending = [Sheet(page:PDFPage()),Sheet(page:PDFPage())]
+                    model.accept(all:true)
+                    model.rotate(90)
                 }
             } else { model.start() }
         }
@@ -407,6 +533,36 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(model.pages.count == 1 && model.pending.count == 1)
             model.accept()
             precondition(!model.scanning && model.pending.isEmpty)
+            model.removePage()
+            model.removePage()
+            precondition(model.scanning && model.pages.isEmpty && model.canUndo)
+            model.restore()
+            precondition(model.pages.count == 1 && !model.scanning && model.canRedo)
+            model.restore(redo:true)
+            precondition(model.pages.isEmpty)
+            model.restore()
+            model.rotate(-90)
+            precondition(!model.canRedo && model.pages.first?.angle == 270)
+            let region = CGRect(x:12,y:12,width:100,height:160)
+            model.crop(model.pages[0].id,to:region)
+            precondition(model.pages[0].output().bounds(for:.cropBox) == region)
+            model.restore()
+            precondition(model.pages[0].crop == nil)
+            model.pending = [a,b]
+            model.accept(all:true)
+            precondition(model.pending.isEmpty && model.pages.count == 3)
+            model.restore()
+            precondition(model.pages.count == 1)
+            try! model.writePDF(to:file)
+            try! FileManager.default.removeItem(at:file)
+            precondition(!model.dirty)
+            model.rotate(90)
+            precondition(model.dirty)
+            model.restore()
+            precondition(!model.dirty)
+            model.newDocument()
+            precondition(model.scanning && model.pages.isEmpty && !model.canUndo && !model.canRedo)
+            print("Review undo, redo, crop, rotation, batch acceptance and saved state passed")
             model.pages = pages
             model.selection = pages[1].id
             model.pages.move(fromOffsets:IndexSet(integer:1),toOffset:0)

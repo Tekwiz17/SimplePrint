@@ -329,7 +329,11 @@ struct PendingView:View {
                         Button("Rescan") { model.pending.removeFirst(); cropping = false; model.scanning = true }
                     }
                     Button("Discard") { model.pending.removeFirst(); cropping = false }
-                    Button(model.pending.count > 1 ? "Add Page (\(model.pending.count) left)" : "Add Page") {
+                    if model.pending.count > 1 {
+                        Button("Add All (\(model.pending.count))") { model.accept(all:true) }
+                            .disabled(cropping).help("Add all remaining pages in order")
+                    }
+                    Button("Add Page") {
                         model.accept()
                     }.buttonStyle(.borderedProminent).disabled(cropping)
                 }.disabled(orienting).padding(14).glassPanel(18).padding(12)

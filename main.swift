@@ -235,6 +235,13 @@ if CommandLine.arguments.contains("--test") {
     plan.edits.overrides[1] = true
     plan.edits.overrides[0] = false
     checkTest(plan.selection(doc) == [1])
+    var changes = EditHistory<PageEdits>()
+    changes.record(PageEdits())
+    checkTest(changes.undo(plan.edits) == PageEdits())
+    checkTest(changes.redo(PageEdits()) == plan.edits)
+    _ = changes.undo(plan.edits)
+    changes.record(PageEdits())
+    checkTest(!changes.canRedo)
     var invalidRange = plan
     invalidRange.parity = 3
     invalidRange.range = "2-1"

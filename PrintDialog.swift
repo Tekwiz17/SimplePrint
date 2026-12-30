@@ -311,25 +311,29 @@ struct Job: View {
         remember()
         format.edits.rotate(id,by:angle)
     }
-    @State private var history:[PageEdits] = []
+    @State private var history = EditHistory<PageEdits>()
     @State private var editingPages = false
     @State private var scan = false
     @State private var scanning = false
     @State private var token = UUID().uuidString
     private func remember() {
-        if history.count == 30 { history.removeFirst() }
-        history.append(format.edits)
+        history.record(format.edits)
     }
     private var strip:some View {
         let included = Set(format.selection(source))
         let order = format.edits.order.isEmpty ? Array(0..<source.pageCount) : format.edits.order
         return VStack(spacing:6) {
             HStack {
-                Text("Click to select · Drag to reorder").font(.caption).foregroundStyle(.secondary)
+                Text("Click to include or skip · Drag to reorder").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Undo") {
-                    if let last = history.popLast() { format.edits = last }
-                }.disabled(history.isEmpty)
+                Button {
+                    if let previous = history.undo(format.edits) { format.edits = previous }
+                } label: { Image(systemName:"arrow.uturn.backward").frame(width:22,height:20) }
+                .disabled(!history.canUndo).help("Undo page edit").accessibilityLabel("Undo page edit")
+                Button {
+                    if let next = history.redo(format.edits) { format.edits = next }
+                } label: { Image(systemName:"arrow.uturn.forward").frame(width:22,height:20) }
+                .disabled(!history.canRedo).help("Redo page edit").accessibilityLabel("Redo page edit")
                 Button("Reset") { remember(); format.edits = PageEdits() }
                     .disabled(format.edits == PageEdits())
             }.controlSize(.small)
@@ -524,13 +528,13 @@ struct Job: View {
                         }
                         .onChange(of:format.parity) { _,_ in
                             format.edits.overrides.removeAll()
-                            history.removeAll()
+                            history = EditHistory<PageEdits>()
                         }
                         if format.parity == 3 {
                             TextField("1-3, 5",text:$format.range).accessibilityLabel("Page range")
                             .onChange(of:format.range) { _,_ in
                                 format.edits.overrides.removeAll()
-                                history.removeAll()
+                                history = EditHistory<PageEdits>()
                             }
                             if !format.range.isEmpty && pages(format.range,source.pageCount).isEmpty {
                                 Text("Use page numbers from 1 to \(source.pageCount), in ascending ranges.").font(.caption).foregroundStyle(.red)

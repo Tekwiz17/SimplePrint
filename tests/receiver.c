@@ -6,7 +6,9 @@ int main(void) {
     assert(adopt(1,ESRCH,NULL,0)<0 && adopt(0,ENOENT,NULL,0)<0);
     assert(adopt(0,EALREADY,NULL,0)<0 && adopt(1,0,NULL,0)<0);
     int server=adopt(0,ESRCH,NULL,0);
-    assert(server>=0 && adopt(0,ESRCH,NULL,0)<0);
+    if (server<0) perror("listener");
+    assert(server>=0);
+    assert(adopt(0,ESRCH,NULL,0)<0);
     assert(adopt(1,0,&server,1)==server);
     int client=socket(AF_INET,SOCK_STREAM,0);
     struct sockaddr_in dest;
@@ -21,7 +23,9 @@ int main(void) {
     assert(process_owner(&peer,&uid) && uid==getuid());
     assert(kernel_owner(&peer,&uid) && uid==getuid());
     assert(!matches(peer.sin_addr.s_addr,peer.sin_port,INADDR_ANY,dest.sin_port,&peer));
-    int ui=sp_channel(1),sender=sp_channel(0),recipient=accept(ui,NULL,NULL);
+    int ui=sp_channel(1),sender=sp_channel(0);
+    assert(ui>=0 && sender>=0);
+    int recipient=accept(ui,NULL,NULL);
     assert(sender>=0 && recipient>=0 && sp_transfer(sender,job)==0);
     int transferred=sp_transfer(recipient,-1);
     assert(transferred>=0 && sp_authorized(transferred));

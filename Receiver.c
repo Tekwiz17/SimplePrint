@@ -52,10 +52,10 @@ static int adopt(int agent, int result, int *fds, size_t count) {
             int error = errno; close(fd); errno = error; return -1;
         }
     } else { errno = result; return -1; }
-    int listening = 0;
-    socklen_t len = sizeof(listening);
+    struct socket_fdinfo own;
     if (fd < 0 || !endpoint(fd,&local) ||
-        getsockopt(fd,SOL_SOCKET,SO_ACCEPTCONN,&listening,&len) || !listening ||
+        proc_pidfdinfo(getpid(),fd,PROC_PIDFDSOCKETINFO,&own,sizeof(own)) != sizeof(own) ||
+        own.psi.soi_kind != SOCKINFO_TCP || own.psi.soi_proto.pri_tcp.tcpsi_state != TCPS_LISTEN ||
         fcntl(fd,F_SETFD,FD_CLOEXEC) < 0) {
         if (fd >= 0) close(fd);
         errno = EINVAL; return -1;

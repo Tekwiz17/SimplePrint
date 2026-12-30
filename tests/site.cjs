@@ -31,20 +31,18 @@ const assert = require('node:assert/strict')
           }
         }
         if(path.startsWith('simple')) {
-          assert.equal(await page.locator('a.pill').getAttribute('href'),'/install?app='+path)
+          assert.equal(await page.locator('a.pill').first().getAttribute('href'),'/install?app='+path)
           assert.equal(await page.getByText('Changelog').getAttribute('href'),'/changelog?app='+path)
         }
-        if(path==='simpleprint') {
-          await page.getByText('Two-sided').click()
-          assert.match(await page.locator('output').innerText(),/4 sheets/)
-        }
-        if(path==='simplescan') {
-          for(const x of ['Scan page','Crop','Rotate','Add page']) await page.getByText(x,{exact:true}).click({timeout:5500})
-          assert.match(await page.locator('output').innerText(),/1 page added/)
-          await page.getByText("Scan another page",{exact:true}).click()
-          assert.equal(await page.locator(".sheet img").getAttribute("src"),"/flora.svg")
-          await page.getByText("Reset ↻",{exact:true}).click()
-          assert.equal(await page.locator("output").innerText(),"Ready to scan")
+        if (path.startsWith('simple')) {
+          assert.equal(await page.locator('figure').count(),path==='simpleprint'?14:7)
+          assert.equal(await page.locator('.demo,output').count(),0)
+          assert(await page.evaluate(async()=> {
+            const pictures = [...document.querySelectorAll('figure img')]
+            for (const img of pictures) img.loading='eager'
+            await Promise.all(pictures.map(img=>img.decode()))
+            return pictures.every(img=>img.naturalWidth>0 && img.closest('figure').querySelector('figcaption p').textContent.length>20)
+          }))
         }
         if(path.startsWith('install')) assert.equal(await page.locator('h1').innerText(),'Install SimplePrint')
       }

@@ -6,12 +6,80 @@ A local print preview for macOS 14 and later. Choose SimplePrint in any app’s 
 
 ## Install
 
-1. Unzip SimplePrint.zip and move SimplePrint.app to **Applications**. It supports Apple silicon and Intel.
-2. Open SimplePrint. Builds use ad-hoc signing without notarization. If macOS blocks the app, review the source and build locally or use **Privacy & Security → Open Anyway** only if you trust the download.
-3. Select **Add SimplePrint Printer** and approve the administrator prompt.
-4. Pick your usual physical printer and enable **Open at login**. Close Settings to leave the receiver running.
+macOS 14 or later · Apple silicon and Intel · SimpleScan included
 
-**Updating** · Install 0.2.6 manually once. From then on, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater keeps a temporary rollback copy during installation and clears older updater-created app copies on launch. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
+### Homebrew
+
+Review the [cask](Casks/simpleprint.rb) before installing. Homebrew checks the ZIP against the pinned SHA-256. The postflight step runs `/usr/bin/xattr -cr` only on the installed app bundle. This removes **all** extended attributes throughout that bundle, including quarantine, so the usual downloaded-app warning may be skipped. Use direct download if you want to keep that check.
+
+```sh
+brew tap tekwiz17/simpleprint https://github.com/Tekwiz17/SimplePrint
+brew install --cask tekwiz17/simpleprint/simpleprint
+```
+
+For updates, quit both apps and run `brew update` followed by `brew upgrade --cask tekwiz17/simpleprint/simpleprint`.
+
+### Direct download
+
+1. Download [SimplePrint.zip](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip). Keep the ZIP intact for verification below.
+2. After checking the build, unzip it and move **SimplePrint.app** to **Applications**.
+3. Open the app. If blocked because the developer is unidentified, use **System Settings → Privacy & Security → Open Anyway** only if you trust the build. Alternatively, after verification, this one-time command clears quarantine and all other extended attributes inside that app. Stop if verification fails or macOS reports malware.
+
+```sh
+/usr/bin/xattr -cr /Applications/SimplePrint.app
+```
+
+### First launch
+
+In **General**, click **Set Up SimplePrint**. Choose your physical printer and enable **Open at login** if you want the receiver to start automatically. Use **Open SimpleScan** once to install the managed companion in `~/Applications`.
+
+## Security, Permissions & Why It’s Not Notarized
+
+SimplePrint is free and open source. [Apple Developer Program membership](https://developer.apple.com/programs/enroll/) normally costs US$99 per year and includes access to Developer ID signing. This project uses ad-hoc signing and does not submit builds to Apple for notarization.
+
+### Verify a release
+
+Starting with v0.4.14, the [release workflow](.github/workflows/release.yml) checks out the source on a fresh GitHub-hosted macOS runner, builds and tests both apps using [build.sh](build.sh), then signs a GitHub build provenance attestation for the exact **SimplePrint.zip** before publishing. The workflow takes no locally compiled app as input. Older releases lack this attestation.
+
+With a current [GitHub CLI](https://cli.github.com/) signed in via `gh auth login`, run this from the folder containing the original ZIP.
+
+```sh
+gh attestation verify SimplePrint.zip --repo Tekwiz17/SimplePrint \
+  --signer-workflow Tekwiz17/SimplePrint/.github/workflows/release.yml \
+  --deny-self-hosted-runners
+```
+
+Check the reported source commit against the release tag. A successful check links the archive to the workflow and source. It cannot guarantee harmless code or replace Apple’s malware checks. Review the source and dependencies or [build locally](#build) if you prefer. The in-app updater checks the GitHub asset digest and app signatures separately. It does not run this CLI check.
+
+**Local documents.** Use a trusted single-user Mac. The queue sends documents to an unauthenticated local socket. Read [Privacy and removal](#privacy-and-removal) before printing sensitive files.
+
+### Administrator approval
+
+The virtual printer is a system-wide CUPS queue. [Settings.swift](Settings.swift) builds the arguments and [PrinterManager.swift](PrinterManager.swift) uses `/usr/bin/osascript` with administrator privileges. macOS handles your password. Approval is normally needed once for setup. Removing the queue, changing its definition or installing drivers may require separate approval. Ordinary printing needs no administrator password.
+
+These are the Terminal equivalents for the standard installation path. **The app runs setup for you.** Don’t run setup over an unrelated queue named SimplePrint.
+
+```sh
+sudo /usr/sbin/lpadmin -p SimplePrint -E -D SimplePrint -v 'socket://127.0.0.1:49371/?waiteof=false' -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd' -o printer-is-shared=false
+```
+
+When the bundled printer definition changes, SimplePrint first tries updating without elevation. If necessary it requests approval for the equivalent of this command.
+
+```sh
+sudo /usr/sbin/lpadmin -p SimplePrint -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd'
+```
+
+### Uninstall
+
+Finish pending jobs, turn off **Open at login**, then select **General → Manage → Remove SimplePrint Printer**. If the app is already gone, remove just its queue with this command.
+
+```sh
+sudo /usr/sbin/lpadmin -x SimplePrint
+```
+
+Quit both apps. Run `brew uninstall --cask tekwiz17/simpleprint/simpleprint` for Homebrew, or move SimplePrint.app to the Trash for a direct install. Remove the managed `~/Applications/SimpleScan.app` if installed. Keep your originals in `~/Pictures/SimpleScan`. Physical printer queues remain intact.
+
+**Updating** · For direct installations, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater keeps a temporary rollback copy during installation and clears older updater-created app copies on launch. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
 
 ## SimplePrint
 
@@ -146,7 +214,7 @@ Open SimplePrint again for Settings. If the preview never opens, check that the 
 
 Use on a trusted single-user Mac. The system-wide printer sends PDFs to an unauthenticated socket on 127.0.0.1 port 49371. Other local processes can submit jobs or receive them if they take the port while the app is closed. Avoid sensitive documents. The receiver accepts up to 128 MiB. SimplePrint deletes its temporary output after submission. CUPS may spool documents to disk.
 
-To uninstall, disable Open at login, remove the SimplePrint printer in Settings, quit and delete the app.
+See [Uninstall](#uninstall) for queue and app removal.
 
 ## Startup timing
 

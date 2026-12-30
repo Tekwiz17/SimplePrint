@@ -16,6 +16,12 @@ jobs:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
       - run: cd site && node ../tests/site.cjs
+      - name: Check published routes
+        if: github.event_name == 'push' && github.repository == 'Tekwiz17/SimplePrint'
+        run: |
+          for route in / /simpleprint /simplescan /install /changelog; do
+            curl --fail --silent --show-error --retry 2 "https://simplesuite-kappa.vercel.app$route" | grep -F '<title>'
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: homepage

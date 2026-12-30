@@ -2,7 +2,7 @@
 
 Preview a print job, rearrange pages and choose a printer in one window. Use the included **SimpleScan** app to scan, crop and combine pages into a searchable PDF.
 
-**[Download SimplePrint.zip](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip)** · [Release notes](https://github.com/Tekwiz17/SimplePrint/releases/latest) · [User guide](GUIDE.md) · [Contributing](CONTRIBUTING.md)
+**[Download SimplePrint.zip](https://github.com/Tekwiz17/SimplePrint/releases/latest/download/SimplePrint.zip)** · [Release notes](https://github.com/Tekwiz17/SimplePrint/releases/latest) · [User guide](GUIDE.md) · [Interactive previews](https://simplesuite-kappa.vercel.app)
 
 macOS 14 or later · Apple silicon and Intel · Free and open source
 

@@ -123,6 +123,7 @@ Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include o
 ### Advanced
 
 - **Paper size** includes Letter, Legal, Tabloid, Executive, Statement, A3–A6, ISO and JIS B5, 4 × 6, 5 × 7, 8 × 10, and #10, DL and C5 envelopes. Dimensions appear below the picker. When the driver lists recognized sizes, other catalog sizes are grouped for PDF export only.
+- **Search and favorites** — Click Paper size and search by name or dimensions such as `4x6`. Star a row to keep it at the top. **Custom Size** saves a name and dimensions for the selected queue. Use the short side first and switch Layout for landscape. Right-click a saved size to remove it. Custom printing requires a driver that advertises variable paper sizes. Check the printer’s physical limits.
 - **Paper tray** selects where the printer draws paper. Printer default leaves the choice to the driver. The menu only lists sources the selected queue reports. The output tray controls where finished sheets land.
 - **Pages per sheet** places 1, 2, 4, 6, 9 or 16 pages on each printed side. Two-sided printing doubles the capacity.
 - **Scale** adjusts each page from 10% to 200% of its fitted size. Fit restores 100%. Enlarging can crop content.

@@ -33,13 +33,30 @@ struct PaperStock:Identifiable {
         .init("EnvDL","Envelope DL","110 × 220 mm",312,624,["iso_dl_110x220mm","DL"]),
         .init("EnvC5","Envelope C5","162 × 229 mm",459,649,["iso_c5_162x229mm","C5"])
     ]
-    static func find(_ id:String) -> Self? { all.first { $0.id == id } }
+    static func find(_ id:String) -> Self? {
+        if let known = all.first(where:{$0.id == id}) { return known }
+        guard id.hasPrefix("Custom.") else { return nil }
+        let parts = id.dropFirst(7).components(separatedBy:"x")
+        guard parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]),
+              (36...1728).contains(w), (w...2592).contains(h), id == "Custom.\(w)x\(h)" else { return nil }
+        return Self(id,"Custom",String(format:"%.3g × %.3g in",Double(w)/72,Double(h)/72),w,h,[])
+    }
+    static func customAllowed(_ options:[DeviceOption]) -> Bool {
+        options.contains { $0.title == "Paper size" && $0.values.contains("Custom.WIDTHxHEIGHT") }
+    }
+    static func key(_ text:String) -> String {
+        text.lowercased().replacingOccurrences(of:"×",with:"x").filter { !$0.isWhitespace }
+    }
     func driverName(_ options:[DeviceOption]) -> String? {
         guard let list = options.first(where:{$0.title == "Paper size"}) else { return nil }
         return list.values.first { token in aliases.contains { $0.lowercased() == token.lowercased() } }
     }
     static func media(_ id:String,_ options:[DeviceOption]) throws -> String {
         guard let stock = find(id) else { throw Failure("Choose a valid paper size.") }
+        if id.hasPrefix("Custom.") {
+            guard customAllowed(options) else { throw Failure("This driver doesn’t report custom paper support. Save a PDF or choose a listed size.") }
+            return id
+        }
         if let token = stock.driverName(options) { return token }
         if all.contains(where:{$0.driverName(options) != nil}) {
             throw Failure("This printer doesn’t list "+stock.title+". Choose another size in Advanced or save a PDF.")
@@ -57,35 +74,164 @@ struct PaperPicker:View {
     @Binding var paper:String
     var options:[DeviceOption] = []
     var landscape = false
-    var body:some View {
-        let sizes = PaperStock.all
-        let recognized = sizes.filter { $0.driverName(options) != nil }
-        let stock = PaperStock.find(paper) ?? sizes[0]
-        VStack(alignment:.leading,spacing:5) {
-            Picker("Paper size",selection:$paper) {
-                if recognized.isEmpty {
-                    ForEach(sizes) { item in Text(item.title).tag(item.id) }
-                } else {
-                    ForEach(recognized) { item in Text(item.title).tag(item.id) }
-                    if recognized.count < sizes.count {
-                        Section("Other sizes · PDF only") {
-                            ForEach(sizes.filter { $0.driverName(options) == nil }) { item in Text(item.title).tag(item.id) }
-                        }
+    var queue = ""
+    @State private var open = false
+    @State private var query = ""
+    @State private var adding = false
+    @State private var width = ""
+    @State private var height = ""
+    @State private var label = ""
+    @State private var metric = false
+    @State private var names = [String:String]()
+    @State private var stars = [String]()
+    @FocusState private var searching:Bool
+    private var scope:String { queue.isEmpty ? "general" : "printer."+queue }
+    private var storage:String { "paperNames."+scope }
+    private var favorites:String { "paperStars."+scope }
+    private var items:[PaperStock] {
+        var custom = names.keys.sorted().compactMap { PaperStock.find($0) }
+        if paper.hasPrefix("Custom."), names[paper] == nil, let item = PaperStock.find(paper) { custom.append(item) }
+        return custom + PaperStock.all
+    }
+    private func pdf(_ item:PaperStock) -> Bool {
+        if queue.isEmpty { return false }
+        if item.id.hasPrefix("Custom.") { return !PaperStock.customAllowed(options) }
+        return item.driverName(options) == nil && PaperStock.all.contains { $0.driverName(options) != nil }
+    }
+    private var results:[PaperStock] {
+        let key = PaperStock.key(query)
+        let found = items.filter { item in
+            let text = [names[item.id] ?? "",item.id,item.title,item.dimensions].joined(separator:" ")
+            return key.isEmpty || PaperStock.key(text).contains(key)
+        }
+        return found.sorted { rank($0) < rank($1) }
+    }
+    private func rank(_ item:PaperStock) -> Int {
+        stars.contains(item.id) ? 0 : pdf(item) ? 2 : 1
+    }
+    private var custom:PaperStock? {
+        func points(_ text:String) -> Int? {
+            guard let n = Double(text.replacingOccurrences(of:",",with:".")), n > 0, n <= 920 else { return nil }
+            return Int((n*72/(metric ? 25.4 : 1)).rounded())
+        }
+        guard let w = points(width), let h = points(height) else { return nil }
+        return PaperStock.find("Custom.\(w)x\(h)")
+    }
+    private func load() {
+        names = UserDefaults.standard.dictionary(forKey:storage) as? [String:String] ?? [:]
+        stars = UserDefaults.standard.stringArray(forKey:favorites) ?? []
+    }
+    private func row(_ item:PaperStock) -> some View {
+        let starred = stars.contains(item.id)
+        let title = names[item.id] ?? item.title
+        return HStack(spacing:6) {
+            Button {
+                paper = item.id
+                open = false
+            } label: {
+                HStack(spacing:10) {
+                    Image(systemName:"checkmark").foregroundStyle(Color.accentColor).opacity(item.id == paper ? 1 : 0).frame(width:16)
+                    RoundedRectangle(cornerRadius:2).strokeBorder(.secondary)
+                        .frame(width:24*item.size.width/item.size.height,height:24).frame(width:24)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(title).lineLimit(1)
+                        Text(item.dimensions).font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    if pdf(item) { Text("PDF only").font(.caption).foregroundStyle(.secondary) }
+                }.frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
+            }.help(title).accessibilityValue(item.id == paper ? "Selected" : "")
+            Button {
+                if starred { stars.removeAll { $0 == item.id } } else { stars.append(item.id) }
+                UserDefaults.standard.set(stars,forKey:favorites)
+            } label: {
+                Image(systemName:starred ? "star.fill" : "star")
+                    .foregroundStyle(starred ? Color.orange : Color.secondary)
+                    .frame(width:32,height:40).contentShape(Rectangle())
+            }.accessibilityLabel((starred ? "Unfavorite " : "Favorite ")+title)
+        }.buttonStyle(.plain).padding(.leading,10).padding(.trailing,4)
+        .frame(maxWidth:.infinity).frame(height:50)
+        .background(Color.accentColor.opacity(item.id == paper ? 0.12 : 0),in:RoundedRectangle(cornerRadius:10))
+        .contextMenu {
+            if names[item.id] != nil {
+                Button("Remove Saved Size",role:.destructive) {
+                    names.removeValue(forKey:item.id)
+                    stars.removeAll { $0 == item.id }
+                    UserDefaults.standard.set(names,forKey:storage)
+                    UserDefaults.standard.set(stars,forKey:favorites)
                 }
             }
-            HStack(spacing:6) {
-                let ratio = stock.size.width/stock.size.height
-                RoundedRectangle(cornerRadius:1).strokeBorder(.secondary,lineWidth:1)
-                    .frame(width:landscape ? 14 : 14*ratio,height:landscape ? 14*ratio : 14)
-                    .frame(width:16,height:16).accessibilityHidden(true)
-                Text(stock.dimensions).monospacedDigit()
-                if !recognized.isEmpty && stock.driverName(options) == nil { Text("· PDF only") }
-            }.font(.caption).foregroundStyle(.secondary)
         }
     }
+    private var editor:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Custom paper").font(.headline)
+            TextField("Name",text:$label)
+            Picker("Units",selection:$metric) {
+                Text("Inches").tag(false)
+                Text("Millimeters").tag(true)
+            }.pickerStyle(.segmented)
+            .onChange(of:metric) { _,_ in width = ""; height = "" }
+            HStack {
+                TextField("Width",text:$width)
+                Text("×")
+                TextField("Height",text:$height)
+            }
+            Text(metric ? "Enter the short side first. 12.7–609.6 mm wide, up to 914.4 mm tall." : "Enter the short side first. 0.5–24 in wide, up to 36 in tall.").font(.caption).foregroundStyle(.secondary)
+            if !queue.isEmpty && !PaperStock.customAllowed(options) {
+                Text("This printer doesn’t list custom sizes. You can still save a PDF.").font(.callout)
+            }
+            HStack {
+                Button("Back") { adding = false; searching = true }
+                Spacer()
+                Button(custom.flatMap { names[$0.id] } == nil ? "Save & Use" : "Update & Use") {
+                    guard let item = custom else { return }
+                    names[item.id] = String(label.trimmingCharacters(in:.whitespacesAndNewlines).prefix(64))
+                    UserDefaults.standard.set(names,forKey:storage)
+                    paper = item.id
+                    open = false
+                }.buttonStyle(.borderedProminent).disabled(custom == nil || label.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+    var body:some View {
+        let stock = PaperStock.find(paper) ?? PaperStock.all[0]
+        LabeledContent("Paper size") {
+            Button {
+                load()
+                query = ""; adding = false; width = ""; height = ""; label = ""
+                open = true
+            } label: {
+                HStack {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(names[paper] ?? stock.title).lineLimit(1)
+                        Text(stock.dimensions).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName:"chevron.down").foregroundStyle(.secondary)
+                }.padding(.horizontal,10).frame(width:188,height:42)
+                .background(.quaternary,in:RoundedRectangle(cornerRadius:10)).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Paper size, "+(names[paper] ?? stock.title))
+            .popover(isPresented:$open) {
+                VStack(spacing:10) {
+                    if adding { editor } else {
+                        HStack {
+                            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Search sizes or dimensions",text:$query).textFieldStyle(.plain).focused($searching)
+                            if !query.isEmpty { Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear search") }
+                        }.padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+                        ScrollView {
+                            LazyVStack(spacing:2) { ForEach(results) { row($0) } }
+                        }.id(query).frame(height:300).overlay { if results.isEmpty { Text("No matching sizes").foregroundStyle(.secondary) } }
+                        Divider()
+                        Button("Custom Size…",systemImage:"plus") { adding = true }.buttonStyle(.link)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }.padding(14).frame(width:356).onAppear { searching = true }
+            }
+        }.onChange(of:scope,initial:true) { _,_ in load() }
+    }
 }
-
 
 struct DeviceOption:Identifiable {
     let id:String
@@ -114,7 +260,7 @@ struct DeviceOption:Identifiable {
             for word in line[line.index(after:colon)...].split(whereSeparator:{$0.isWhitespace}) {
                 let value = String(word.dropFirst(word.first == "*" ? 1 : 0))
                 guard value.range(of:"^[A-Za-z0-9_+.-]{1,100}$",options:.regularExpression) != nil,
-                      !value.hasPrefix("Custom."), !values.contains(value) else { continue }
+                      (!value.hasPrefix("Custom.") || (label == "Paper size" && value == "Custom.WIDTHxHEIGHT")), !values.contains(value) else { continue }
                 if word.first == "*" { standard = value }
                 values.append(value)
             }
@@ -170,7 +316,7 @@ struct DeviceControls:View {
     var body:some View {
         let extra = options.filter { !["Paper source","Paper size"].contains($0.title) }
         VStack(alignment:.leading,spacing:12) {
-            PaperPicker(paper:$paper,options:options,landscape:landscape)
+            PaperPicker(paper:$paper,options:options,landscape:landscape,queue:queue)
             if let tray = options.first(where:{$0.title == "Paper source"}) {
                 picker(tray,"Paper tray")
             } else {
@@ -193,7 +339,10 @@ struct DeviceControls:View {
             guard !Task.isCancelled else { return }
             problem = result == nil ? "Couldn’t read the driver. Try refreshing." : ""
             options = result ?? []
-            report(queue,Set(PaperStock.all.filter { $0.driverName(options) != nil }.map(\.id)))
+            var supported = Set(PaperStock.all.filter { $0.driverName(options) != nil }.map(\.id))
+            if supported.isEmpty { supported = Set(PaperStock.all.map(\.id)) }
+            if PaperStock.customAllowed(options) { supported.insert("Custom") }
+            report(queue,supported)
             pending = false
         }
     }

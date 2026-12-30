@@ -504,7 +504,7 @@ struct Job: View {
     @State private var reportedSizes = [String:Set<String>]()
     private var pdfOnly:Bool {
         guard let sizes = reportedSizes[name], !sizes.isEmpty else { return false }
-        return !sizes.contains(format.paper)
+        return !sizes.contains(format.paper.hasPrefix("Custom.") ? "Custom" : format.paper)
     }
     @State var expanded = false
     @State var result:PDFDocument?

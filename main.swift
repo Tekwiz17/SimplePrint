@@ -379,6 +379,15 @@ if CommandLine.arguments.contains("--test") {
             checkTest(sample.pageCount == 1 && sample.page(at:0)!.bounds(for:.mediaBox).size == expected)
         }
     }
+    let variable = DeviceOption.parse("PageSize/Size: *Letter Custom.WIDTHxHEIGHT")
+    checkTest((try? PaperStock.media("Custom.324x540",variable)) == "Custom.324x540")
+    checkTest((try? PaperStock.media("Custom.324x540",feeds)) == nil)
+    checkTest(PaperStock.find("Custom.0x100") == nil && PaperStock.find("Custom.500x300") == nil)
+    checkTest(PaperStock.key("4 × 6 in") == "4x6in")
+    var customPaper = Format()
+    customPaper.paper = "Custom.324x540"
+    checkTest(PDFDocument(data:customPaper.render(testDoc)!)!.page(at:0)!.bounds(for:.mediaBox).size == CGSize(width:324,height:540))
+    print("Custom paper validation and rendering passed")
     var tiny = Format()
     tiny.paper = "4x6"
     tiny.margins.left = 2

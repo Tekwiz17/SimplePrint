@@ -83,6 +83,11 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         selection = target.selection ?? pages.first?.id
         scanning = pages.isEmpty
     }
+    func discardPending(retake:Bool = false) {
+        guard !pending.isEmpty else { return }
+        pending.removeFirst()
+        if pending.isEmpty { scanning = retake || pages.isEmpty }
+    }
     func accept(all:Bool = false) {
         guard !pending.isEmpty else { return }
         record()
@@ -473,10 +478,22 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             precondition(ScannerChoice.automatic(["a"],saved:"b",enabled:true) == nil)
             precondition(model.pages.isEmpty && model.scanning)
             model.pending = pages
+            model.discardPending()
+            model.discardPending()
+            precondition(model.pending.isEmpty && model.scanning)
+            model.pending = pages
             model.accept()
             precondition(model.pages.count == 1 && model.pending.count == 1)
             model.accept()
             precondition(!model.scanning && model.pending.isEmpty)
+            model.pending = [a]
+            model.scanning = true
+            model.discardPending()
+            precondition(!model.scanning && model.pages.count == 2)
+            model.pending = [b]
+            model.discardPending(retake:true)
+            precondition(model.scanning && model.pages.count == 2)
+            model.scanning = false
             model.removePage()
             model.removePage()
             precondition(model.scanning && model.pages.isEmpty && model.canUndo)

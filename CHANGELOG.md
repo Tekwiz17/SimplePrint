@@ -1,7 +1,5 @@
-- SimplePrint shows when the receiver needs setup and checks its status without blocking Settings.
-- Printer renaming now shows the character limit and ignores extra spaces.
-- Copy controls recover from invalid entries and the footer flags missing pages or invalid quantities.
-- Quick Print respects paper sizes that the selected printer reports as unavailable.
-- SimpleScan checks local addresses before connecting and shows when USB discovery is in progress.
-- Longer scanner names have more room, and a connection in progress can be stopped with Cancel.
-- Cancelling manual scanner setup keeps the chooser open instead of immediately reconnecting.
+- Restore every page from an empty print preview without losing page order or rotations.
+- Hide duplicate connection labels on merged printers and give longer printer names more room.
+- Disable Even pages for single-page documents.
+- SimpleScan returns to review when you discard the last pending scan in an existing document.
+- SimpleScan shows remaining pages and rotation progress. Press Return to add the current page.

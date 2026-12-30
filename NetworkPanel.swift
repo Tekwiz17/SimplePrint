@@ -253,6 +253,12 @@ struct PendingView:View {
     var body:some View {
         if let item = model.pending.first {
             VStack {
+                if model.pending.count > 1 || orienting {
+                    HStack(spacing:8) {
+                        if orienting { ProgressView().controlSize(.small); Text("Checking rotation…") }
+                        else { Text("\(model.pending.count) pages to review").monospacedDigit() }
+                    }.font(.callout).foregroundStyle(.secondary).padding(.top,10)
+                }
                 if cropping {
                     
                     CropView(item:item) { rect in
@@ -290,16 +296,16 @@ struct PendingView:View {
                     }
                     Spacer()
                     if model.pending.count == 1 {
-                        Button("Retake Page") { model.pending.removeFirst(); cropping = false; model.scanning = true }
+                        Button("Retake Page") { model.discardPending(retake:true); cropping = false }
                     }
-                    Button("Discard") { model.pending.removeFirst(); cropping = false }
+                    Button("Discard") { model.discardPending(); cropping = false }.help("Skip this page and keep previously added pages.")
                     if model.pending.count > 1 {
                         Button("Add All (\(model.pending.count))") { model.accept(all:true) }
                             .disabled(cropping).help("Add all remaining pages in order")
                     }
                     Button("Add Page") {
                         model.accept()
-                    }.buttonStyle(.borderedProminent).disabled(cropping)
+                    }.buttonStyle(.borderedProminent).disabled(cropping).keyboardShortcut(.defaultAction)
                 }.disabled(orienting).padding(14).glassPanel(18).padding(12)
             }
         }

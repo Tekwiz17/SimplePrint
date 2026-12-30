@@ -121,7 +121,7 @@ struct PrinterChoices:View {
                         Button { choose(target) } label: {
                             HStack {
                                 VStack(alignment:.leading) {
-                                    Text(target.name).lineLimit(1).help(target.name)
+                                    Text(target.name).lineLimit(2).multilineTextAlignment(.leading).help(target.name)
                                     Text(target.route+" · "+target.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
@@ -198,7 +198,7 @@ struct Destination: View {
                         Spacer()
                         Button(action:reload) { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }.buttonStyle(.plain).help("Refresh printers").accessibilityLabel("Refresh printers").disabled(refreshing)
                     }
-                    if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found") }
+                    if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found").foregroundStyle(.secondary) }
                     PrinterChoices(devices:devices,selected:name,defaults:false) { p in choose(p); showing = false }
                 }.padding(18).frame(width:440)
             }
@@ -223,7 +223,8 @@ struct Destination: View {
         }
     }
     func title(_ p:Printer) -> String {
-        let same = devices.filter { $0.name == p.name }
+        let routes = Set(p.routes(devices).map(\.id))
+        let same = devices.filter { $0.name == p.name && ($0.id == p.id || !routes.contains($0.id)) }
         var label = p.name
         if same.count > 1 {
             let unique = !p.connection.isEmpty && same.filter{$0.connection == p.connection}.count == 1
@@ -440,8 +441,23 @@ struct Job: View {
                         .overlay { if rendered != layout { ProgressView().controlSize(.small) } }
                 } else if rendered != layout {
                     ProgressView("Preparing preview…")
+                } else if format.selection(source).isEmpty {
+                    VStack(spacing:10) {
+                        Image(systemName:"doc.on.doc").font(.title).foregroundStyle(.secondary)
+                        Text("No pages selected").font(.headline)
+                        Text("Check your page range or include all pages again.").foregroundStyle(.secondary)
+                        Button("Include all pages") {
+                            scan = false
+                            format.skipped = []
+                            format.parity = 0
+                            format.custom = false
+                            format.range = ""
+                            format.edits.overrides.removeAll()
+                            history = EditHistory<PageEdits>()
+                        }.disabled(scanning).help("Keep page order and rotation, including blank pages.")
+                    }.multilineTextAlignment(.center).padding()
                 } else {
-                    Text(PaperStock.find(format.paper)?.fits(format.margins,landscape:format.landscape) != true ? "Reduce the margins or choose larger paper in Advanced." : format.selection(source).isEmpty ? "No pages selected. Change Pages or use Edit pages." : "Couldn’t prepare this PDF.")
+                    Text(PaperStock.find(format.paper)?.fits(format.margins,landscape:format.landscape) != true ? "Reduce the margins or choose larger paper in Advanced." : "Couldn’t prepare this PDF.")
                         .foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -588,7 +604,7 @@ struct Job: View {
                         Picker("Pages",selection:$format.parity) {
                             Text("All (\(source.pageCount))").tag(0)
                             Text("Odd pages").tag(1)
-                            Text("Even pages").tag(2)
+                            Text("Even pages").tag(2).disabled(source.pageCount < 2)
                             Text("Custom").tag(3)
                         }
                         .onChange(of:format.parity) { _,_ in

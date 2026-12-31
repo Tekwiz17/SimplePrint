@@ -16,7 +16,7 @@ function intro(title,sub,links=''){
 }
 function home(){
  return intro('SimpleSuite Apps','Free, open-source apps for macOS.')+'<div class="shelf">'+apps.map(({name,icon,shot,desc,parent})=>
-  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${shot}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'
+  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${shot}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'+highlights()
 }
 const tours={
  simpleprint:[
@@ -68,7 +68,7 @@ function detail(){
  const sections=chapters.map(([title,steps],i)=>`
   <section class="chapter" id="chapter-${i}"><h2>${title}</h2>
   <div class="frames">${steps.map(([id,heading,copy],j)=>`
-   <figure>
+   <figure id="feature-${id}">
     <a class="window ${scan?'mint':''}" href="/${id}.webp" aria-label="Enlarge screenshot — ${heading}">
       <img loading="${!i&&!j?'eager':'lazy'}" src="/${id}.webp" alt="${heading}">
     </a>
@@ -175,3 +175,62 @@ function setupViewer(){
  }
 }
 setupViewer()
+
+function highlights(){
+ const picks=['paper','print','crop','review']
+ const items=picks.map((id,i)=>{
+  const {name,icon}=apps[i<2?0:1]
+  const slug=name.toLowerCase()
+  const [,title,copy]=tours[slug].flatMap(([,steps])=>steps).find(step=>step[0]===id)
+  return {image:`<img src="/${id}.webp" alt="${title}" fetchpriority="low">`,
+   caption:`<div class="moment"><small><img src="/${icon}.svg" alt="">${name}</small>
+    <h3>${title}</h3><p>${copy}</p><a href="/${slug}#feature-${id}">Explore ${name} →</a></div>`}
+ })
+ return `<section class="highlights"><h2>Inside the apps</h2>
+  <div class="reel"><div class="stage">${items.map(x=>x.image).join('')}<div class="meter" aria-hidden="true"></div></div>
+  <div>${items.map(x=>x.caption).join('')}</div></div></section>`
+}
+
+const reel=$('.reel')
+const chapters=[...document.querySelectorAll('.chapter')]
+const jumps=[...document.querySelectorAll('.chapters a')]
+if(reel){
+ const stage=$('.stage')
+ const images=[...stage.querySelectorAll('img')]
+ const moments=[...document.querySelectorAll('.moment')]
+ const wide=matchMedia('(min-width:850px) and (min-height:610px) and (prefers-reduced-motion:no-preference)')
+ function layout(){
+  images.forEach((img,i)=>wide.matches?stage.insertBefore(img,$('.meter')):moments[i].prepend(img))
+  schedule()
+ }
+ function paint(){
+  if(!wide.matches)return
+  const distances=moments.map(m=>{
+   const rect=m.getBoundingClientRect()
+   return Math.abs(rect.top+rect.height/2-innerHeight/2)
+  })
+  const current=distances.indexOf(Math.min(...distances))
+  images.forEach((img,i)=>img.classList.toggle('front',i===current))
+  stage.classList.toggle('green',current>=2)
+  stage.style.setProperty('--step',(current+1)/images.length)
+ }
+ let pending=false
+ function schedule(){
+  if(pending)return
+  pending=true
+  requestAnimationFrame(()=>{pending=false;paint()})
+ }
+ wide.addEventListener('change',layout)
+ addEventListener('scroll',schedule,{passive:true})
+ addEventListener('resize',schedule)
+ layout()
+}
+if(chapters.length){
+ function track(){
+  const active=chapters.filter(el=>el.getBoundingClientRect().top<innerHeight*.38).length-1
+  jumps.forEach((el,i)=>i===active?el.setAttribute('aria-current','location'):el.removeAttribute('aria-current'))
+ }
+ addEventListener('scroll',track,{passive:true})
+ addEventListener('resize',track)
+ track()
+}

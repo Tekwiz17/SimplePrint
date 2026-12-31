@@ -28,8 +28,20 @@ const assert = require('node:assert/strict')
           assert(await page.evaluate(()=>[...document.querySelectorAll(".shot img")].every(img=>img.width<=img.parentElement.clientWidth+1)))
           assert(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0)))
           if(!path) {
+            assert.equal(await page.locator('.moment').count(),4)
+            assert.equal(await page.locator('.moment > img').count(),width===1280?0:4)
             await page.waitForTimeout(750)
             await page.screenshot({path:'/tmp/'+width+'.png',fullPage:true})
+            if(width===1280){
+              await page.locator('.moment').nth(2).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+              await page.waitForSelector('.stage.green .front[src="/crop.webp"]')
+              await page.waitForTimeout(650)
+              await page.screenshot({path:'/tmp/tour.png'})
+              await page.emulateMedia({reducedMotion:'reduce'})
+              await page.waitForSelector('.moment > img')
+              await page.emulateMedia({reducedMotion:'no-preference'})
+              await page.waitForSelector('.stage .front')
+            }
           }
         }
         if(path==='simpleprint') {

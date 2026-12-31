@@ -31,6 +31,7 @@ jobs:
             /tmp/375.png
             /tmp/simpleprint.png
             /tmp/simplescan.png
+            /tmp/tour.png
 
 
       - name: Report website checks

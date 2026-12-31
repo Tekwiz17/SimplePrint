@@ -47,7 +47,7 @@ struct Preview: NSViewRepresentable {
         NSLayoutConstraint.activate([
             pill.centerXAnchor.constraint(equalTo:view.centerXAnchor),
             pill.topAnchor.constraint(equalTo:view.topAnchor,constant:18),
-            pill.heightAnchor.constraint(equalToConstant:26),
+            pill.heightAnchor.constraint(equalToConstant:28),
             badge.centerYAnchor.constraint(equalTo:pill.centerYAnchor),
             badge.centerXAnchor.constraint(equalTo:pill.centerXAnchor),
             pill.widthAnchor.constraint(equalTo:badge.widthAnchor,constant:24)
@@ -64,7 +64,7 @@ struct Preview: NSViewRepresentable {
             let index = view.currentPage.flatMap { view.document?.index(for:$0) } ?? 0
             view.document = doc
             view.autoScales = true
-            if index > 0, index < doc.pageCount, let page = doc.page(at:index) { view.go(to:page) }
+            if index > 0, doc.pageCount > 0, let page = doc.page(at:min(index,doc.pageCount-1)) { view.go(to:page) }
         }
     }
 }
@@ -77,16 +77,18 @@ struct RouteSwitch:View {
         HStack(spacing:2) {
             ForEach(["USB","Network"],id:\.self) { kind in
                 let option = printer.routes(devices).first { $0.connection == kind }
-                let label = kind == "USB" ? "USB" : "Wireless"
+                let label = kind == "USB" ? "USB" : "Network"
                 let ready = option?.available == true
                 let active = option?.id == selected
                 ZStack {
                     Button { if let option, ready { choose(option) } } label: {
-                        Text(label).font(.callout).lineLimit(1).frame(width:64,height:21)
-                            .background(active && ready ? Color.accentColor : Color.clear,in:RoundedRectangle(cornerRadius:7))
-                            .foregroundStyle(active && ready ? Color.white : Color.primary)
-                    }.buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.45)
-                    if !ready { Color.clear.frame(width:64,height:21).contentShape(Rectangle()).help("Connect via "+label+" to select") }
+                        Text(label).font(.callout).lineLimit(1).frame(width:76,height:24)
+                            .background(active ? Color.accentColor : Color.clear,in:RoundedRectangle(cornerRadius:7))
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                    }.buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.5)
+                    .accessibilityLabel(label).accessibilityValue(active ? "Selected" : ready ? "Available" : "Unavailable")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    if !ready { Color.clear.frame(width:76,height:24).contentShape(Rectangle()).help(option?.guidance ?? (kind == "USB" ? "Connect the USB cable to select" : "Connect the printer to your network to select")) }
                 }.fixedSize()
             }
         }.padding(2).background(.quaternary,in:RoundedRectangle(cornerRadius:9)).fixedSize()
@@ -110,25 +112,17 @@ struct PrinterChoices:View {
                 ForEach(rows) { p in
                     let group = p.routes(devices)
                     let current = group.first { $0.id == selected }
-                    let preferred = p.preferredRoute(devices)
-                    let target = current ?? (preferred.available ? preferred : group.first(where:{$0.available}) ?? preferred)
-                    HStack(spacing:12) {
-                        if group.count > 1 || p.rememberedPeer(devices) != nil {
-                            RouteSwitch(devices:devices,printer:p,selected:target.id,choose:choose)
-                        } else if let icon = p.icon {
-                            Image(nsImage:icon).resizable().scaledToFit().frame(width:32,height:32)
-                        } else { Image(systemName:"printer").frame(width:32) }
-                        Button { choose(target) } label: {
-                            HStack {
-                                VStack(alignment:.leading) {
-                                    Text(target.name).lineLimit(2).multilineTextAlignment(.leading).help(target.name)
-                                    Text(target.route+" · "+target.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer()
-                                if current != nil { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
-                            }.frame(minHeight:50).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(!defaults && !target.available)
-                    }.padding(.horizontal,9).frame(height:56).background(current == nil ? Color.clear : Color.accentColor.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+                    let live = p.availableRoute(devices,selected:selected)
+                    let target = defaults ? (current ?? p.preferredRoute(devices)) : live
+                    Button { choose(target) } label: {
+                        HStack(spacing:8) {
+                            PrinterHeading(p:defaults ? target : live,merged:group.count > 1 || p.rememberedPeer(devices) != nil)
+                            if current != nil { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
+                        }.multilineTextAlignment(.leading).padding(.horizontal,10).frame(minHeight:56)
+                            .background(current == nil ? Color.clear : Color.accentColor.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(!defaults && !live.available)
+                        .accessibilityAddTraits(current == nil ? [] : .isSelected)
                 }
             }
         }.frame(height:min(300,CGFloat(rows.count)*60))
@@ -142,8 +136,9 @@ struct Destination: View {
     private func choose(_ p:Printer) {
         name = p.id
         selection(p)
-        if let key = p.routeKey(devices) { UserDefaults.standard.set(p.id,forKey:"route."+key) }
+        if p.routes(devices).count > 1, let key = p.routeKey(devices) { UserDefaults.standard.set(p.id,forKey:"route."+key) }
     }
+    @State private var generation = UUID()
     @State var showing = false
     @State var devices = [Printer]()
     @State var loaded = false
@@ -162,7 +157,7 @@ struct Destination: View {
                         VStack(alignment:.leading,spacing:12) {
                             Text(p.name).font(.headline)
                             if let model = p.options["printer-make-and-model"] { Text(model).foregroundStyle(.secondary) }
-                            LabeledContent("Status",value:p.status.isEmpty ? "Unknown" : p.status)
+                            LabeledContent("Status",value:p.stateLabel)
                             if !p.connection.isEmpty { LabeledContent("Connection",value:p.connection) }
                             LabeledContent("Queue",value:p.id)
                             Divider()
@@ -177,15 +172,20 @@ struct Destination: View {
             } label: {
                 HStack {
                     let printer = devices.first { $0.id == name }
+                    Group {
                     if let icon = printer?.icon {
                         Image(nsImage:icon).resizable().scaledToFit().frame(width:30,height:30)
                     } else { Image(systemName:"printer").frame(width:30) }
+                    }.overlay(alignment:.bottomTrailing) {
+                        if let printer { Circle().fill(printer.indicator).frame(width:10,height:10).overlay(Circle().stroke(Color(nsColor:.controlBackgroundColor),lineWidth:1.5)) }
+                    }
                     VStack(alignment:.leading,spacing:2) {
                         Text(printer.map(title) ?? (name.isEmpty ? "Choose a printer" : loaded ? "Printer unavailable" : "Loading…"))
                             .fontWeight(.medium).lineLimit(2).multilineTextAlignment(.leading)
                         .help(printer.map(title) ?? name)
                         if let p = printer {
-                            let detail = [p.connection,p.status].filter { !$0.isEmpty }.joined(separator:" · ")
+                            let merged = p.routes(devices).count > 1 || p.rememberedPeer(devices) != nil
+                            let detail = [merged ? "" : p.connection,p.stateLabel].filter { !$0.isEmpty }.joined(separator:" · ")
                             if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(detail) }
                         }
                     }
@@ -201,7 +201,7 @@ struct Destination: View {
                     }
                     if devices.isEmpty { Text(refreshing ? "Looking for printers…" : "No printers found").foregroundStyle(.secondary) }
                     PrinterChoices(devices:devices,selected:name,defaults:false) { p in choose(p); showing = false }
-                }.padding(18).frame(width:440)
+                }.padding(18).frame(width:420).onExitCommand { showing = false }
             }
             if let p = devices.first(where:{$0.id == name}), p.routes(devices).count > 1 || p.rememberedPeer(devices) != nil {
                 HStack {
@@ -213,10 +213,15 @@ struct Destination: View {
             if loaded && devices.isEmpty {
                 Button("Add a printer in SimplePrint Settings…") { app.settings() }.buttonStyle(.link)
                 } else if loaded && !name.isEmpty && devices.first(where:{$0.id == name})?.available != true {
-                    Text("Choose an available printer or save a PDF.").font(.callout).foregroundStyle(.secondary)
+                    if let peer = devices.first(where:{ $0.available && $0.rememberedPeer(devices) != nil && UserDefaults.standard.dictionary(forKey:$0.pairStorage)?["id"] as? String == name }) {
+                        Button("Use "+peer.name+" via "+peer.route) { choose(peer) }.buttonStyle(.link)
+                    } else if let current = devices.first(where:{$0.id == name}), current.availableRoute(devices,selected:name).available {
+                        let other = current.availableRoute(devices,selected:name)
+                        Button(current.route+" unavailable · Use "+other.route) { choose(other) }.buttonStyle(.link)
+                    } else { Text(devices.first(where:{$0.id == name})?.guidance ?? "Choose another printer or save a PDF.") }
             }
 
-        }.task {
+        }.onDisappear { generation = UUID(); refreshing = false }.task {
             while !Task.isCancelled {
                 reload()
                 try? await Task.sleep(nanoseconds:devices.first(where:{$0.id == name})?.offline == true ? 2_000_000_000 : 5_000_000_000)
@@ -231,20 +236,23 @@ struct Destination: View {
             let unique = !p.connection.isEmpty && same.filter{$0.connection == p.connection}.count == 1
             label += " — " + (unique ? p.connection : p.id)
         }
-        return label + (p.standard ? " (Default)" : "")
+        return label
     }
     func reload() {
         guard !refreshing else { return }
+        let request = UUID()
+        generation = request
         refreshing = true
         let pending = loaded ? Task.detached(priority:.utility) { livePrinters() } : discovery
         Task { @MainActor in
             let found = await pending.value
+            guard request == generation else { return }
             do {
                 if !loaded, let initial = found.first(where:{$0.id == name}),
                    let key = initial.routeKey(found), UserDefaults.standard.string(forKey:"defaultRoute."+key) != nil {
                     name = initial.preferredRoute(found).id
                 }
-                if !found.contains(where:{$0.id == name}), let peer = found.first(where:{
+                if !loaded, !found.contains(where:{$0.id == name}), let peer = found.first(where:{
                     $0.rememberedPeer(found) != nil && UserDefaults.standard.dictionary(forKey:$0.pairStorage)?["id"] as? String == name
                 }) { name = peer.id }
                 selection(found.first { $0.id == name })
@@ -270,19 +278,19 @@ struct PageTile:View {
                 ZStack(alignment:.topTrailing) {
                     Color.white
                     if let image { Image(nsImage:image).resizable().scaledToFit().frame(width:angle % 180 == 0 ? 60 : 76,height:angle % 180 == 0 ? 76 : 60).rotationEffect(.degrees(Double(angle))).frame(width:60,height:76) }
-                    Image(systemName:selected ? "checkmark.circle.fill" : "circle")
+                    Image(systemName:selected ? "checkmark.circle.fill" : "minus.circle.fill")
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(selected ? Color.white : Color.gray,Color.accentColor)
+                        .foregroundStyle(Color.white,selected ? Color.accentColor : Color.gray)
                         .background(Circle().fill(.white)).padding(3)
                 }.frame(width:60,height:76)
                     .clipShape(RoundedRectangle(cornerRadius:5))
                     .overlay(RoundedRectangle(cornerRadius:5).stroke(selected ? Color.accentColor : Color.secondary.opacity(0.4),lineWidth:1.5))
                     .opacity(selected ? 1 : 0.55)
-                Text(blank ? "\(index+1) · Blank" : "\(index+1)").font(.caption.monospacedDigit())
+                Text(blank ? "\(index+1) · Blank" : selected ? "\(index+1)" : "\(index+1) · Skip").font(.caption.monospacedDigit())
             }.padding(3).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel("Page \(index+1)")
-            .accessibilityValue(selected ? "Included" : "Excluded")
+            .accessibilityValue((blank ? "Blank, " : "") + (selected ? "Included" : "Excluded"))
             .help(selected ? "Click to exclude. Drag to reorder." : "Click to include. Drag to reorder.")
             .task(id:index) {
                 await Task.yield()
@@ -373,6 +381,7 @@ struct Job: View {
         format.edits.rotate(id,by:angle)
     }
     @State private var history = EditHistory<PageEdits>()
+    @State private var dropping:Int?
     @State private var editingPages = false
     @State private var scan = false
     @State private var scanning = false
@@ -389,11 +398,11 @@ struct Job: View {
                 Spacer()
                 Button {
                     if let previous = history.undo(format.edits) { format.edits = previous }
-                } label: { Image(systemName:"arrow.uturn.backward").frame(width:22,height:20) }
+                } label: { Image(systemName:"arrow.uturn.backward").frame(width:24,height:24) }
                 .disabled(!history.canUndo).help("Undo page edit").accessibilityLabel("Undo page edit")
                 Button {
                     if let next = history.redo(format.edits) { format.edits = next }
-                } label: { Image(systemName:"arrow.uturn.forward").frame(width:22,height:20) }
+                } label: { Image(systemName:"arrow.uturn.forward").frame(width:24,height:24) }
                 .disabled(!history.canRedo).help("Redo page edit").accessibilityLabel("Redo page edit")
                 Button("Reset") { remember(); format.edits = PageEdits() }
                     .disabled(format.edits == PageEdits())
@@ -409,18 +418,21 @@ struct Job: View {
                             }
                         }
                             HStack(spacing:10) {
-                                Button { turn(id,by:-90) } label: { Image(systemName:"rotate.left").frame(width:22,height:21) }.help("Rotate page \(id+1) left")
-                                Button { turn(id,by:90) } label: { Image(systemName:"rotate.right").frame(width:22,height:21) }.help("Rotate page \(id+1) right")
+                                Button { turn(id,by:-90) } label: { Image(systemName:"rotate.left").frame(width:24,height:24) }.help("Rotate page \(id+1) left")
+                                Button { turn(id,by:90) } label: { Image(systemName:"rotate.right").frame(width:24,height:24) }.help("Rotate page \(id+1) right")
                             }.buttonStyle(.borderless)
                         }
+                        .overlay { if dropping == id { RoundedRectangle(cornerRadius:9).stroke(Color.accentColor,lineWidth:2).allowsHitTesting(false) } }
                         .draggable(token + "/" + String(id))
                         .dropDestination(for:String.self) { values, _ in
                             guard let value = values.first, value.hasPrefix(token+"/"),
                                   let from = Int(value.dropFirst(token.count+1)), from != id,
                                   (0..<source.pageCount).contains(from) else { return false }
                             remember()
-                            format.edits.move(from,to:id,count:source.pageCount)
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { format.edits.move(from,to:id,count:source.pageCount) }
                             return true
+                        } isTargeted: { over in
+                            if over { dropping = id } else if dropping == id { dropping = nil }
                         }
                     }
                 }.padding(.horizontal,3)
@@ -514,12 +526,18 @@ struct Job: View {
             .accessibilityLabel(change < 0 ? "Fewer copies" : "More copies")
     }
     @ObservedObject private var library = StyleLibrary.shared
+    @State private var activeID:UUID?
+    private var activePreset:SavedStyle? {
+        if let id = activeID, let entry = library.data.entries.first(where:{$0.id == id}) { return entry }
+        return nil
+    }
     @State private var saving = false
     @State private var draft = ""
     @State private var warning = ""
     private var style:PrintStyle { PrintStyle(format,duplex:twoSided,edge:flip,quality:quality) }
     private func apply(_ preset:PrintStyle) {
         guard preset.valid else { return }
+        activeID = library.data.entries.first(where:{$0.style == preset})?.id
         scaleDraft = nil
         format = preset.applying(to:format)
         twoSided = preset.duplex
@@ -531,7 +549,10 @@ struct Job: View {
     private var presetMenu:some View {
         Menu {
             ForEach(library.data.entries) { item in
-                Button(item.name) { apply(item.style) }
+                Button { apply(item.style); activeID = item.id } label: {
+                    if item.id == activePreset?.id && item.style == style { Label(item.name,systemImage:"checkmark") }
+                    else { Text(item.name) }
+                }
             }
             if !library.data.entries.isEmpty {
                 Divider()
@@ -543,26 +564,40 @@ struct Job: View {
                 }.disabled(!ready || scanning || copies == 0 || result == nil || invalidScale || rendered != layout)
             }
             Divider()
-            Button("Save Current Settings…") { draft = ""; warning = ""; saving = true }
-            Button("Use General Defaults") { apply(PrintStyle(.preferred(),duplex:UserDefaults.standard.bool(forKey:"duplex"))) }
-        } label: { Label("Presets",systemImage:"slider.horizontal.3") }
-        .fixedSize()
+            if let item = activePreset, item.style != style {
+                Button("Update “"+item.name+"”…") { draft = item.name; warning = ""; saving = true }
+            }
+            Button("Save New Preset…") { draft = ""; warning = ""; saving = true }
+            Button("Use General Defaults") { apply(PrintStyle(.preferred(),duplex:UserDefaults.standard.bool(forKey:"duplex"))); activeID = nil }
+        } label: {
+            Text(activePreset.map { $0.name + ($0.style == style ? "" : " •") } ?? "Presets").lineLimit(1).truncationMode(.middle)
+        }.frame(maxWidth:185).help(activePreset.map { $0.name + ($0.style == style ? "" : " · Modified") } ?? "Presets")
         .popover(isPresented:$saving) {
             VStack(alignment:.leading,spacing:12) {
-                Text("Save preset").font(.headline)
+                let update:UUID? = activePreset.flatMap { $0.name == draft && $0.style != style ? $0.id : nil }
+                Text(update == nil ? "Save preset" : "Update preset").font(.headline)
                 TextField("Preset name",text:$draft)
                 Text(style.summary).font(.callout).foregroundStyle(.secondary)
-                Text("Excludes copies, page edits and printer-specific options.").font(.caption)
+                Text(update == nil ? "Excludes copies, page edits and printer-specific options." : "Updates this preset for every printer that uses it.").font(.caption)
                 if !warning.isEmpty { Text(warning).foregroundStyle(.red) }
                 HStack {
                     Spacer()
                     Button("Cancel") { saving = false }.keyboardShortcut(.cancelAction)
-                    Button("Save") {
-                        do { try library.data.insert(draft,style); saving = false }
+                    Button(update == nil ? "Save" : "Update") {
+                        do {
+                            if let id = update, let index = library.data.entries.firstIndex(where:{$0.id == id}), style.valid {
+                                library.data.entries[index].style = style
+                                activeID = id
+                            } else {
+                                try library.data.insert(draft,style)
+                                activeID = library.data.entries.last?.id
+                            }
+                            saving = false
+                        }
                         catch { warning = error.localizedDescription }
                     }.keyboardShortcut(.defaultAction)
                 }
-            }.padding(18).frame(width:300)
+            }.padding(18).frame(width:300).onExitCommand { saving = false }
         }
     }
     let source:PDFDocument
@@ -570,13 +605,22 @@ struct Job: View {
     let discovery:Task<[Printer],Never>
     let times:PreviewTimes
     let close:()->Void
-    @State private var drafts:[String:(PrintStyle,[String:String])] = [:]
+    @State private var drafts:[String:(PrintStyle,[String:String],UUID?)] = [:]
     @State private var exporting = false
     @State var name = UserDefaults.standard.string(forKey:"printer") ?? ""
     @State var format = Format.preferred()
     @State var quantity = "1"
     var copies:Int { CopyCount.parse(quantity) }
     @State private var selected:Printer?
+    private var printHelp:String {
+        if !ready { return selected?.guidance ?? (name.isEmpty ? "Choose a printer" : "Printer unavailable") }
+        if copies == 0 { return "Enter 1 to 99 copies" }
+        if invalidScale { return "Enter a scale from 10% to 200%" }
+        if pdfOnly { return "Choose a supported paper size" }
+        if scanning { return "Checking for blank pages" }
+        if rendered != layout { return "Preparing preview" }
+        return result == nil ? "Check pages and margins" : "Print"
+    }
     private var ready:Bool { selected?.id == name && selected?.available == true }
     private var monoOnly:Bool { selected?.monoOnly == true }
     private var simplexOnly:Bool { selected?.simplexOnly == true }
@@ -656,7 +700,9 @@ struct Job: View {
                     }.padding(4)
                 }
                 Divider()
-                if invalidScale { Text("Enter 10–200% in Advanced or choose Fit.").font(.callout).foregroundStyle(.red) }
+                if busy {
+                    HStack { ProgressView().controlSize(.small); Text(exporting ? "Saving PDF…" : "Sending to "+(selected?.name ?? "printer")+"…").lineLimit(2) }.font(.callout)
+                } else if invalidScale { Text("Enter 10–200% in Advanced or choose Fit.").font(.callout).foregroundStyle(.red) }
                 else if pdfOnly && error.isEmpty {
                     Text("This size is available for PDF export. Choose a listed size in Advanced to print.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
@@ -672,6 +718,7 @@ struct Job: View {
                         Text("\(total) \(total == 1 ? "page" : "pages")").font(.caption).foregroundStyle(.secondary)
                         }
                     }.monospacedDigit().fixedSize()
+                        .help("Physical sheets for all copies, including layout and two-sided printing.")
                     Spacer()
                     Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
                         .buttonStyle(.plain).help("Save PDF (⌘S)").accessibilityLabel("Save PDF")
@@ -681,19 +728,26 @@ struct Job: View {
                     Button(busy ? (exporting ? "Saving…" : "Sending…") : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(scanning || !ready || pdfOnly || copies == 0 || invalidScale || rendered != layout || result == nil)
-                        .overlay { if selected?.offline == true { Color.clear.contentShape(Rectangle()).help("Printer is offline") } }
-                        .help(selected?.offline == true ? "Printer is offline" : "Print")
+                        .overlay { if printHelp != "Print" { Color.clear.contentShape(Rectangle()).help(printHelp) } }
+                        .help(printHelp).accessibilityHint(printHelp)
                 }.controlSize(.regular)
                 }.padding(18).frame(width:364).glassPanel().disabled(busy)
                 }.padding(14).background(Color(nsColor:.windowBackgroundColor))
          .onChange(of:name,initial:true) { old,queue in
-             if old != queue && !old.isEmpty { drafts[old] = (style,selections) }
+             if old != queue && !old.isEmpty { drafts[old] = (style,selections,activeID) }
+             activeID = nil
              if let draft = drafts[queue] {
                  apply(draft.0)
                  selections = draft.1
+                 activeID = draft.2
              } else {
                  let defaults = UserDefaults.standard
-                 if let preset = library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) {
+                 let paired = defaults.dictionary(forKey:"mergedRoute."+old)?["id"] as? String
+                 if !old.isEmpty && paired == queue {
+                     // Keep the document layout. Driver keys may differ between queues.
+                     selections = [:]
+                     error = ""
+                 } else if let preset = library.data.preferred(queue,remember:defaults.bool(forKey:"remember")) {
                      apply(preset)
                  } else if !old.isEmpty {
                      apply(PrintStyle(.preferred(),duplex:defaults.bool(forKey:"duplex")))

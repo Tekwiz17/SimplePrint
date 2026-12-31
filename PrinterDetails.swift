@@ -26,10 +26,22 @@ extension Printer {
         }
     }
     var low:Bool { levels.contains { ($0.value ?? 100) <= 15 } || status == "Low ink or toner" }
+    func availableRoute(_ list:[Printer], selected:String) -> Printer {
+        let group = routes(list)
+        let choice = preferredRoute(list)
+        if let current = group.first(where:{$0.id == selected && $0.available}) { return current }
+        return choice.available ? choice : group.first(where:{$0.available}) ?? choice
+    }
+    var indicator:Color {
+        if offline { return .red }
+        if stateLabel == "Unknown" { return .gray }
+        if stateLabel == "Printing" { return .accentColor }
+        return stateLabel == "Ready" ? .green : .orange
+    }
     var stateLabel:String {
         if offline { return "Offline" }
         if status.isEmpty { return "Unknown" }
-        if ["Idle","Printing"].contains(status) { return low ? "Low supply" : "Online" }
+        if status == "Idle" { return low ? "Low supply" : "Ready" }
         return status
     }
     var physicalKey:String? {
@@ -80,18 +92,19 @@ extension Printer {
 
 struct PrinterHeading:View {
     let p:Printer
+    var merged = false
     var body:some View {
         HStack(spacing:12) {
             Group {
                 if let icon = p.icon { Image(nsImage:icon).resizable().scaledToFit() }
                 else { Image(systemName:"printer.fill").font(.title2).foregroundStyle(.secondary) }
             }.frame(width:38,height:38).overlay(alignment:.bottomTrailing) {
-                Circle().fill(p.offline ? Color.red : p.stateLabel == "Unknown" ? Color.gray : p.stateLabel == "Online" ? Color.green : Color.yellow)
+                Circle().fill(p.indicator)
                     .frame(width:11,height:11).overlay(Circle().stroke(Color(nsColor:.controlBackgroundColor),lineWidth:2))
             }
             VStack(alignment:.leading,spacing:3) {
-                Text(p.name).fontWeight(.medium)
-                Text(p.route+" · "+p.stateLabel).font(.callout).foregroundStyle(.secondary)
+                Text(p.name).fontWeight(.medium).lineLimit(2).help(p.name)
+                Text((merged ? "USB + Network" : p.route)+" · "+p.stateLabel).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
         }.padding(.vertical,3).contentShape(Rectangle())
@@ -117,7 +130,7 @@ struct SupplyView:View {
                         }.frame(width:30,height:54).clipShape(RoundedRectangle(cornerRadius:7))
                             .overlay(RoundedRectangle(cornerRadius:7).stroke(.secondary.opacity(0.35)))
                         Text(item.value.map { "\($0)%" } ?? "—").monospacedDigit().fontWeight(.medium)
-                        Text(item.label).font(.caption).lineLimit(2).help(item.label)
+                        Text(item.label).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).help(item.label)
                     }.accessibilityElement(children:.ignore)
                         .accessibilityLabel(Text(item.label))
                         .accessibilityValue(Text(item.value.map { "\($0)%" } ?? "Level unavailable"))

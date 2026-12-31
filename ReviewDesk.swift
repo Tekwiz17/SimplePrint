@@ -48,7 +48,7 @@ struct ReviewDesk:View {
             } else {
                 Review(sheet:item).id("\(item.id)-\(item.angle)-\(String(describing:item.crop))")
             }
-            HStack(spacing:10) {
+            HStack(spacing:8) {
                 if cropping {
                     Button("Cancel Crop") { cropping = false }.keyboardShortcut(.cancelAction)
                 } else {
@@ -66,16 +66,23 @@ struct ReviewDesk:View {
                         .help("Remove page").accessibilityLabel("Remove page")
                 }
                 Spacer()
-                Text("Page \(position+1) of \(model.pages.count)").monospacedDigit().foregroundStyle(.secondary)
+                ViewThatFits(in:.horizontal) {
+                    Text("Page \(position+1) of \(model.pages.count)").fixedSize()
+                    Text("\(position+1)/\(model.pages.count)").fixedSize()
+                }.monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
                 if !cropping {
-                    Button("Scan Another Page",systemImage:"scanner") { model.scanning = true }
+                    ViewThatFits(in:.horizontal) {
+                        Button("Scan Another Page",systemImage:"scanner") { model.scanning = true }.fixedSize()
+                        Button { model.scanning = true } label: { Image(systemName:"scanner") }
+                            .help("Scan another page").accessibilityLabel("Scan another page")
+                    }
                     Button("Save PDF…",action:model.save).buttonStyle(.borderedProminent).keyboardShortcut("s")
                 }
             }.controlSize(.regular).padding(14).glassPanel(20).padding(12)
         }
+        .onChange(of:item.id) { _,_ in cropping = false }
         .onChange(of:item.angle) { _,_ in cropping = false }
         .onChange(of:item.crop) { _,_ in cropping = false }
     }
 }
-

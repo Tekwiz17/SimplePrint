@@ -61,10 +61,10 @@ struct ScanDesk:View {
             if let device = model.device {
                 VStack(spacing:0) {
                     HStack {
-                        Image(systemName:"scanner").foregroundStyle(.teal)
+                        Image(systemName:"checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Connected")
                         Text(model.label(device)).font(.headline).lineLimit(2).help(model.label(device))
                         Spacer()
-                        Button("Change Scanner",action:change)
+                        Button("Change scanner",action:change)
                     }.padding(12).glassPanel(16).padding(14)
                     Capture(studio:model,device:device)
                 }
@@ -79,9 +79,11 @@ struct ScanDesk:View {
                             Text("Review each page before adding it.").foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth:.infinity)
-                    VStack(alignment:.leading,spacing:17) {
-                        if direct.connected { controls } else { setup }
-                    }.padding(24).frame(width:392,alignment:.leading).glassPanel(26)
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:16) {
+                            if direct.connected { controls } else { setup }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(22)
+                    }.scrollBounceBehavior(.basedOnSize).frame(width:392,alignment:.leading).glassPanel(26)
                 .accessibilityElement(children:.contain)
                 }.padding(.horizontal,32).padding(.vertical,20)
             }
@@ -148,7 +150,7 @@ struct ScanDesk:View {
                 HStack {
                     ForEach(pair) { p in
                         let choice = choices.first { $0.matchesQueue(p) }
-                        Button(p.connection == "Network" ? "Wireless" : p.connection) {
+                        Button(p.connection) {
                             if let choice { choose(choice) } else { setupPrinter(p) }
                         }.help(choice == nil ? "Set up "+p.connection : "Connect via "+p.connection)
                     }
@@ -167,7 +169,7 @@ struct ScanDesk:View {
         Text(direct.busy ? "Connecting…" : !options.isEmpty || !pairs.isEmpty || !remaining.isEmpty ? "Choose a scanner" : checking ? "Finding scanners…" : "No scanners found")
             .font(.system(size:23,weight:.semibold,design:.rounded))
         if direct.busy {
-            HStack { ProgressView().controlSize(.small); Text(direct.message); Spacer(); Button("Cancel") { direct.cancel() } }
+            HStack { ProgressView().controlSize(.small); Text(direct.message).fixedSize(horizontal:false,vertical:true); Spacer(); Button("Cancel") { direct.cancel() } }
         } else {
             if options.isEmpty && pairs.isEmpty && remaining.isEmpty {
                 if model.networkBlocked {
@@ -189,9 +191,9 @@ struct ScanDesk:View {
                                         Text(item.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                                     }
                                     Spacer()
-                                    Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                                }.padding(10).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Connect to "+item.title)
+                                    Image(systemName:item.id == saved ? "checkmark" : "chevron.right").foregroundStyle(item.id == saved ? Color.accentColor : Color.secondary)
+                                }.padding(10).background(item.id == saved ? Color.accentColor.opacity(0.11) : Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("Connect to "+item.title).accessibilityValue(item.id == saved ? "Last used" : "")
                         }
                         if !remaining.isEmpty {
                             Text("Set up from SimplePrint").font(.subheadline.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
@@ -214,7 +216,7 @@ struct ScanDesk:View {
                     }
                 }.frame(height:min(255,CGFloat(options.count+remaining.count+pairs.count)*74+48))
             }
-            if model.networkBlocked && !model.queues.isEmpty { Text("Allow Local Network access in System Settings.").font(.callout) }
+            if model.networkBlocked && (!options.isEmpty || !pairs.isEmpty || !remaining.isEmpty) { Text("Allow Local Network access in System Settings.").font(.callout) }
             if !direct.message.isEmpty { Text(direct.message).foregroundStyle(.secondary).font(.callout).fixedSize(horizontal:false,vertical:true) }
             Toggle("Auto-connect",isOn:$automatic).toggleStyle(.switch).frame(maxWidth:.infinity,alignment:.leading)
                 .help("Reconnect to your last scanner. On first use, select the only scanner found.")
@@ -223,7 +225,7 @@ struct ScanDesk:View {
                 Button("Other Scanner…") { paused = true; target = nil; direct.method = "Auto"; manual = true }.buttonStyle(.link)
                 Spacer()
                 if checking { ProgressView().controlSize(.small) }
-                Button(action:retry) { Image(systemName:"arrow.clockwise").frame(width:24,height:22) }
+                Button(action:retry) { Image(systemName:"arrow.clockwise").frame(width:24,height:24) }
                     .disabled(model.looking || direct.searching).help("Search again").accessibilityLabel("Search again")
             }
         }
@@ -236,7 +238,8 @@ struct ScanDesk:View {
             if !direct.busy && !direct.message.isEmpty {
                 Label("Check scanner",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
             } else {
-                Label(direct.busy ? "Scanning" : "Connected",systemImage:"checkmark.circle.fill").foregroundStyle(.teal).fontWeight(.medium)
+                if direct.busy { ProgressView().controlSize(.small); Text("Scanning…") }
+                else { Label("Connected",systemImage:"checkmark.circle.fill").foregroundStyle(.green).fontWeight(.medium) }
             }
             Spacer()
             Button("Change scanner",action:change).buttonStyle(.link).disabled(direct.busy)
@@ -366,4 +369,3 @@ struct ManualScanner:View {
         .onChange(of:direct.connected) { _,ready in if ready { printer?.markSetup(direct.profile?.link.id ?? direct.vendor?.id ?? ""); dismiss() } }
     }
 }
-

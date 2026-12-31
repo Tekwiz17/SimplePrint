@@ -4,7 +4,7 @@
 
 ## SimplePrint
 
-In **My Printers**, choose **Merge** if a USB and network queue belong to the same device. This groups them only inside SimplePrint. Choose the connection in the print panel or expand the printer and choose **Separate printers**.
+In **My Printers**, choose **Merge** if a USB and network queue belong to the same device. This groups them only inside SimplePrint. Choose USB or Network below Destination in the print panel or expand the printer and choose **Separate printers**.
 
 ### Print a document
 
@@ -12,7 +12,7 @@ Press **⌘P**, select **SimplePrint**, leave all pages and one copy selected, t
 
 | Control | What it does |
 | --- | --- |
-| Destination | Lists installed queues with their configured names and reported status. Refresh to check again. Offline queues can be selected but cannot print. |
+| Destination | Lists installed queues with their configured names and reported status. Refresh to check again. Offline printers can be saved as preferred in Settings. Printing requires an available connection. |
 | Pages | All, odd, even or a custom range such as 1–3, 5. Numbers refer to the incoming PDF. |
 | Copies | Type 1–99 or use the minus and plus buttons. |
 | Layout and color | Portrait or landscape, color or black and white. |
@@ -29,7 +29,7 @@ Click **ⓘ** beside Destination to see the queue, connection, model, status and
 
 #### Edit pages
 
-Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Pages shows the included numbers under Custom. The numbers refer to the original document even after dragging. In Advanced, type a scale from 10% to 200% or choose Fit to reset it. A single paper tray appears on its own in the menu. Printer default means the driver chooses. Drag it onto another thumbnail to move it to that position. The arrow buttons undo and redo up to 30 recent edits. Reset clears manual changes and can itself be undone. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
+Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Pages shows the included numbers under Custom. The numbers refer to the original document even after dragging. In Advanced, type a scale from 10% to 200% or choose Fit to reset it. Drag a thumbnail onto another thumbnail to move it to that position. The arrow buttons undo and redo up to 30 recent edits. Reset clears manual changes and can itself be undone. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
 
 **Skip blank pages** scans locally when enabled. The scan keeps pages with text, annotations or visible marks. Check the thumbnails before printing, especially for faint scans and intentional blank backs. Click a skipped page to restore it.
 
@@ -61,7 +61,7 @@ Above 100% scale, SimplePrint samples the parts of each PDF page outside its lay
 
 ### Presets and Quick Print
 
-In a print window, choose **Presets → Save Current Settings**. Presets capture paper, layout, color, scale, pages per sheet, ink saving, quality, duplex and binding. Select a name to preview it, or **Quick Print to Selected Printer → Print with …** to send immediately. Both paths retain this job’s copies, range, exclusions, blank pages setting, ordering and collation. Applying a preset resets driver-specific options.
+In a print window, choose **Presets → Save Current Settings**. Presets capture paper, layout, color, scale, pages per sheet, ink saving, quality, duplex and binding. Select a name to preview it, or **Quick Print → Print with …** to send immediately. Both paths retain this job’s copies, range, exclusions, blank pages setting, ordering and collation. Applying a preset resets driver-specific options. A dot beside the preset name means you changed its settings. Choose Update in Presets to save over it, or save a new preset to keep both.
 
 In **Settings → Presets**, assign a default to each printer. A named assignment wins over remembered settings, then General supplies the fallback. Export All saves a JSON file without documents, queue identifiers or printer assignments. Import skips identical entries and rejects conflicting names or invalid files without partial changes.
 
@@ -83,7 +83,7 @@ For a paused queue or one rejecting jobs, **Resume Queue** asks before enabling 
 
 ### Queue controls and test page
 
-Open **My Printers → Manage Queue & Test Page**. The list refreshes every three seconds while open and shows only your active jobs. Hold a waiting job or release a held one. Cancel targets a single job and asks for confirmation. Pages already sent to the printer may still print.
+Open **My Printers → Print Queue**. The list refreshes every three seconds while open and shows only your active jobs. Hold a waiting job or release a held one. Cancel targets a single job and asks for confirmation. Pages already sent to the printer may still print.
 
 **Print test page** asks before sending one sheet with color patches, grayscale, fine lines and text. It scales to your default paper size. This is a general print check, not a manufacturer nozzle test. Status depends on the queue and printer driver.
 
@@ -180,7 +180,7 @@ The separate scanimage executable uses SANE backends 1.4.0 and libjpeg-turbo 3.2
 
 ## Printer care
 
-Open Settings → Maintenance and check the printer and connection at the top. SimplePrint shows only the standard commands listed by the installed driver with a CUPS command filter. An installed printer utility may offer more. If the queue is busy or offline, wait for it to be idle.
+Open Settings → Maintenance and check the printer and connection at the top. SimplePrint shows only the standard commands listed by the installed driver with a CUPS command filter. If the queue is busy or offline, wait for it to be idle.
 
 - **Refresh Supply Levels** requests a reading. Some drivers only report estimates or cached levels.
 - **Print Self-Test** uses paper. The printer determines the pattern.

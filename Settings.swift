@@ -60,17 +60,17 @@ struct SettingsPane:View {
             List(selection:$pane) {
                 Section {
                     ForEach([Pane.general,.presets],id:\.self) { item in
-                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                        Label { Text(item.rawValue) } icon: { Image(systemName:item.symbol).frame(width:20) }.tag(item)
                     }
                 }
                 Section("Printers") {
                     ForEach([Pane.printers,.add,.drivers,.diagnostics,.maintenance],id:\.self) { item in
-                        Label(item.rawValue,systemImage:item.symbol).tag(item)
+                        Label { Text(item.rawValue) } icon: { Image(systemName:item.symbol).frame(width:20) }.tag(item)
                     }
                 }
                 Section("App") {
                     ForEach([Pane.updates,.about],id:\.self) { item in
-                        Label(item.rawValue,systemImage:item.symbol).badge(item == .updates && updates.release != nil ? 1 : 0).tag(item)
+                        Label { Text(item.rawValue) } icon: { Image(systemName:item.symbol).frame(width:20) }.badge(item == .updates && updates.release != nil ? 1 : 0).tag(item)
                     }
                 }
             }.toolbar(removing:.sidebarToggle).listStyle(.sidebar).controlSize(.large)
@@ -86,7 +86,7 @@ struct SettingsPane:View {
                     Button("Quit") { NSApp.terminate(nil) }.help("Quit SimplePrint")
                     }
                 }.padding(16)
-            }.navigationSplitViewColumnWidth(min:175,ideal:205,max:250)
+            }.navigationSplitViewColumnWidth(min:190,ideal:205,max:250)
         } detail: {
             VStack(alignment:.leading,spacing:0) {
                 HStack {
@@ -195,7 +195,7 @@ struct SettingsPane:View {
                 refreshID = UUID()
                 pane = .printers
             })
-        case .maintenance: MaintenancePane(devices:list,preferred:name,counts:count,refresh:refreshID)
+        case .maintenance: MaintenancePane(devices:list,preferred:name,counts:count,refresh:refreshID,loading:loading)
         case .diagnostics:
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
@@ -228,7 +228,7 @@ struct SettingsPane:View {
                     HStack {
                         VStack(alignment:.leading,spacing:4) {
                             Text(p.name).fontWeight(.medium)
-                            Text([p.connection,p.status,p.queueState].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(.secondary)
+                            Text([p.connection,p.stateLabel,p.queueState].filter{!$0.isEmpty}.joined(separator:" · ")).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("Check Connection") { connection = p }
@@ -282,9 +282,9 @@ struct SettingsPane:View {
                 .onChange(of:instantPreview) { _,on in
                     if on { app.warmPreview() } else { app.discardStandby() }
                 }
-            Text("Keep an empty window ready for one minute after launch or printing. No document is kept in the spare window.")
+            Text("Keep the preview ready for one minute. Documents aren’t retained.")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("The print receiver starts on demand. Open at login also starts the app for background update checks.").font(.caption).foregroundStyle(.secondary)
+            Text("Printing works with Open at login turned off.").font(.caption).foregroundStyle(.secondary)
             Toggle("Open at login",isOn:Binding(get:{login},set:{ enabled in
                 do {
                     if enabled { try SMAppService.mainApp.register() }
@@ -300,7 +300,7 @@ struct SettingsPane:View {
                         picking = true
                     } label: {
                         HStack {
-                            Text(list.first(where:{$0.id == name})?.name ?? (name.isEmpty ? "None" : name)).lineLimit(1)
+                            Text(list.first(where:{$0.id == name})?.name ?? (name.isEmpty ? "None" : loading ? "Checking…" : "Printer unavailable")).lineLimit(2).multilineTextAlignment(.trailing)
                             Image(systemName:"chevron.down")
                         }
                     }.popover(isPresented:$picking) {
@@ -308,13 +308,21 @@ struct SettingsPane:View {
                             Text("Preferred printer").font(.headline)
                             PrinterChoices(devices:list,selected:name,defaults:true) { device in
                                 name = device.id
-                                if let key = device.routeKey(list) { UserDefaults.standard.set(name,forKey:"defaultRoute."+key) }
                                 picking = false
                             }
                             Button("None") { name = ""; picking = false }
-                        }.padding().frame(width:440)
+                        }.padding().frame(width:420).onExitCommand { picking = false }
                     }
                 }
+            if let p = list.first(where:{$0.id == name}), p.routes(list).count > 1 || p.rememberedPeer(list) != nil {
+                LabeledContent("Default connection") {
+                    RouteSwitch(devices:list,printer:p,selected:p.preferredRoute(list).id) { choice in
+                        if let key = p.routeKey(list) { UserDefaults.standard.set(choice.id,forKey:"defaultRoute."+key) }
+                        name = choice.id
+                        refreshID = UUID()
+                    }
+                }
+            }
             Picker("Default color",selection:$mono) {
                 Text("Black & white").tag(true)
                 Text("Color").tag(false)
@@ -356,7 +364,7 @@ struct SettingsPane:View {
                     }
                     if group.count > 1 {
                         VStack(alignment:.leading,spacing:6) {
-                            Text("Default connection")
+                            Text("Default connection").fontWeight(.medium)
                             RouteSwitch(devices:list,printer:p,selected:p.preferredRoute(list).id) { device in
                                 guard let key = p.routeKey(list) else { return }
                                 UserDefaults.standard.set(device.id,forKey:"defaultRoute."+key)
@@ -370,8 +378,7 @@ struct SettingsPane:View {
                         Button("Separate printers") { pair(p,false) }
                     } else { details(p) }
                 } label: {
-                    PrinterHeading(p:p)
-                    if group.count > 1 { Text("+ USB").foregroundStyle(.secondary) }
+                    PrinterHeading(p:p.availableRoute(list,selected:""),merged:group.count > 1 || p.rememberedPeer(list) != nil)
                 }
                 if p.connection == "Network", group.count == 1, let usb = p.candidate(list),
                    UserDefaults.standard.object(forKey:p.pairKey(usb)) == nil {
@@ -424,7 +431,7 @@ struct SettingsPane:View {
                     }
                     if let hint = p.guidance { Text(hint).foregroundStyle(.secondary) }
                     HStack {
-                        Button("Manage Queue & Test Page…") { openQueue = p }
+                        Button("Print Queue…") { openQueue = p }
                         Spacer()
                         Button("Check Connection") { connection = p }
                     }
@@ -506,7 +513,7 @@ extension ServiceAction {
               let current = livePrinters().first(where:{$0.id == original.id && $0.rawAddress == original.rawAddress}),
               current.serviceReady, DriverProfile(queue:current.id).actions.contains(self),
               sp_active(current.id) == 0 else {
-            throw Failure("Check that this printer is idle and still supports this action. Refresh and try again.")
+            throw Failure("Check the connection and wait for the queue to empty, then refresh.")
         }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".command")
         try Data(command.utf8).write(to:file,options:.withoutOverwriting)
@@ -522,6 +529,7 @@ private struct MaintenancePane:View {
     let preferred:String
     let counts:[String:Int]
     let refresh:UUID
+    let loading:Bool
     @State private var selected = ""
     @State private var picking = false
     private var device:Printer? {
@@ -529,7 +537,7 @@ private struct MaintenancePane:View {
         return devices.first { $0.id == preferred } ?? devices.first(where:{$0.available}) ?? devices.first
     }
     var body:some View {
-        if devices.isEmpty {
+        if loading { ProgressView("Checking printers…") } else if devices.isEmpty {
             ContentUnavailableView("No printers",systemImage:"printer",description:Text("Add a printer to see its maintenance options."))
         } else {
             Section {
@@ -540,11 +548,16 @@ private struct MaintenancePane:View {
                         PrinterChoices(devices:devices,selected:device?.id ?? "",defaults:true) { p in
                             selected = p.id
                             picking = false
-                        }.padding().frame(width:440)
+                        }.padding().frame(width:420).onExitCommand { picking = false }
                     }
                 }
             }
             if let p = device {
+                if p.routes(devices).count > 1 || p.rememberedPeer(devices) != nil {
+                    LabeledContent("Connection") {
+                        RouteSwitch(devices:devices,printer:p,selected:p.id) { selected = $0.id }
+                    }
+                }
                 ServiceControls(printer:p,queued:counts[p.id],refresh:refresh)
                     .id(p.id+"|"+p.rawAddress)
                     .onAppear { selected = p.id }
@@ -568,7 +581,7 @@ private struct ServiceControls:View {
             if let info = profile {
                 if info.actions.isEmpty {
                     Label("This driver doesn’t offer direct maintenance.",systemImage:"info.circle")
-                    Text("Check the printer’s own controls or its manufacturer utility.").foregroundStyle(.secondary)
+                    Text("Use the controls on your printer.").foregroundStyle(.secondary)
                 }
                 ForEach(info.actions) { action in
                     HStack(spacing:12) {
@@ -587,11 +600,6 @@ private struct ServiceControls:View {
                 if !ready && !busy && !info.actions.isEmpty {
                     Text(printer.guidance ?? "Wait for an idle printer and an empty queue.").foregroundStyle(.secondary)
                 }
-                if let url = info.utility {
-                    Button("Open "+url.deletingPathExtension().lastPathComponent,systemImage:"arrow.up.forward.app") {
-                        if !NSWorkspace.shared.open(url) { message = "Couldn’t open the printer utility." }
-                    }.disabled(busy)
-                }
             } else { ProgressView("Checking driver…").controlSize(.small) }
             if !message.isEmpty {
                 HStack {
@@ -608,7 +616,7 @@ private struct ServiceControls:View {
                   primaryButton:.default(Text(action == .clean ? "Clean" : "Print")) { send(action) },
                   secondaryButton:.cancel())
         }
-        if !printer.levels.isEmpty { Section { SupplyView(p:printer) } }
+        Section { SupplyView(p:printer) }
     }
     private func send(_ action:ServiceAction) {
         guard ready else { return }

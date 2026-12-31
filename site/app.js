@@ -23,14 +23,14 @@ const tours={
   ['Print a document',[
    ['start','Start with ⌘P','Choose SimplePrint as the destination in your app and click Print. The document opens in SimplePrint before anything goes to paper.'],
    ['destination','Pick the real printer','Choose the printer, pages and copies. Check the preview and sheet count before sending the job.'],
-   ['routes','Switch connections','For a merged printer, choose Wireless or USB beside its name. A dimmed connection is unavailable.'],
+   ['routes','Switch connections','Pick your printer once. For a merged printer, switch between USB and Network below Destination. A dimmed connection is unavailable.'],
    ['print','Make a final page check','Open Edit pages to skip blanks and change the page order. Use the export button to save the result as a PDF.'],
    ['paper','Find the right paper','Search by name or dimensions. Star a favorite size or save a custom size for this printer.'],
    ['advanced','Fit more on each sheet','Open Advanced for scaling, margins and pages per sheet. Choose a tray and paper type, or turn on Quiet Mode for late-night printing when your driver supports it.']
   ]],
   ['Set up your Mac',[
    ['general','Choose your defaults','Set your preferred printer, paper size, color and two-sided printing. Open SimpleScan from the sidebar.'],
-   ['presets','Save a routine','Create a preset for a common job, then assign it to the printers that should use it.'],
+   ['presets','Save a routine','Save a layout you use often. A dot beside its name shows when you’ve made changes. Update it or save a new preset.'],
    ['add','Add a printer','Choose a nearby printer or enter its address. Check the driver before adding the printer to your Mac.'],
    ['ink','Check supplies','Expand a printer to see the ink or toner levels it reports. Offline readings may be out of date.'],
    ['drivers','Find a driver','Check for driver updates, search the supported models or import a custom driver.'],

@@ -1,6 +1,7 @@
-- Choose extra driver-specific modes in the Quality menu. Picking a resolution clears conflicting quality overrides.
-- Find Maintenance beside Diagnostics. Choose a printer to see its available cleaning, self-test and supply controls.
-- Confirm ink and paper use before cleaning or printing a test page. SimplePrint checks the queue again before sending the request.
-- Choose Quiet Mode and Borderless in Advanced when the driver identifies both On and Off.
-- See readable paper types and improved quality and duplex matching on supported drivers.
-- Refresh driver options without losing changes, or reset them without undoing page edits.
+- Pick a printer once and switch between USB and Network below its name. If a connection goes offline, SimplePrint offers the available alternative.
+- See printer status and clearer guidance in the print panel, Settings and Maintenance.
+- Keep track of changed presets, update them in place and recover draft settings when returning to a printer.
+- See where dragged pages will land and which pages are skipped.
+- Find printable paper sizes first and keep your measurements when switching between inches and millimeters.
+- Use supported maintenance commands directly in SimplePrint. The manufacturer utility lookup and launch button have been removed.
+- Find your last scanner more easily and use compact review controls in smaller SimpleScan windows.

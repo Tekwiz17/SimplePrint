@@ -102,16 +102,16 @@ struct PresetSettings:View {
                 .buttonStyle(.borderedProminent)
                 .sheet(isPresented:$creating) { PresetComposer() }
             if library.data.entries.isEmpty {
-                Text("Save your usual print settings here, then assign them to a printer below.").foregroundStyle(.secondary)
+                Text("Create a preset to reuse your print settings.").foregroundStyle(.secondary)
             }
             ForEach(library.data.entries) { item in
                 HStack {
                     VStack(alignment:.leading,spacing:4) {
                         Text(item.name).fontWeight(.medium)
-                        Text(item.style.summary).foregroundStyle(.secondary).font(.callout)
+                        Text(item.style.summary).foregroundStyle(.secondary).font(.callout).fixedSize(horizontal:false,vertical:true)
                     }
                     Spacer()
-                    Button { removing = item } label: { Image(systemName:"trash") }.help("Delete preset")
+                    Button { removing = item } label: { Image(systemName:"trash") }.help("Delete preset").accessibilityLabel("Delete "+item.name)
                 }
             }
             HStack {

@@ -107,7 +107,7 @@ struct PaperPicker:View {
         return found.sorted { rank($0) < rank($1) }
     }
     private func rank(_ item:PaperStock) -> Int {
-        stars.contains(item.id) ? 0 : pdf(item) ? 2 : 1
+        (pdf(item) ? 2 : 0) + (stars.contains(item.id) ? 0 : 1)
     }
     private var custom:PaperStock? {
         func points(_ text:String) -> Int? {
@@ -171,7 +171,14 @@ struct PaperPicker:View {
                 Text("Inches").tag(false)
                 Text("Millimeters").tag(true)
             }.pickerStyle(.segmented)
-            .onChange(of:metric) { _,_ in width = ""; height = "" }
+            .onChange(of:metric) { _,useMM in
+                func convert(_ raw:String) -> String {
+                    guard let number = Double(raw.replacingOccurrences(of:",",with:".")), number.isFinite else { return raw }
+                    return String(format:"%.7g",useMM ? number*25.4 : number/25.4)
+                }
+                width = convert(width)
+                height = convert(height)
+            }
             HStack {
                 TextField("Width",text:$width)
                 Text("×")
@@ -221,13 +228,21 @@ struct PaperPicker:View {
                             if !query.isEmpty { Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear search") }
                         }.padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
                         ScrollView {
-                            LazyVStack(spacing:2) { ForEach(results) { row($0) } }
+                            LazyVStack(alignment:.leading,spacing:2) {
+                                let matches = results
+                                ForEach(matches.filter { !pdf($0) }) { row($0) }
+                                let export = matches.filter { pdf($0) }
+                                if !export.isEmpty {
+                                    Text("PDF export only").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
+                                    ForEach(export) { row($0) }
+                                }
+                            }
                         }.id(query).frame(height:300).overlay { if results.isEmpty { Text("No matching sizes").foregroundStyle(.secondary) } }
                         Divider()
                         Button("Custom Size…",systemImage:"plus") { adding = true }.buttonStyle(.link)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     }
-                }.padding(14).frame(width:356).onAppear { searching = true }
+                }.padding(14).frame(width:356).onAppear { searching = true }.onExitCommand { open = false }
             }
         }.onChange(of:scope,initial:true) { _,_ in load() }
     }
@@ -431,19 +446,22 @@ struct DeviceControls:View {
             if let tray = source, tray.values.count > 1 {
                 picker(tray,"Paper tray")
             } else {
-                let label = source?.values.first.map(DeviceOption.display) ?? (pending ? "Checking…" : "Printer default")
+                let label = source.flatMap { tray in tray.values.first.map { tray.name($0) } } ?? (pending ? "Checking…" : "Printer default")
                 Picker("Paper tray",selection:.constant(label)) { Text(label).tag(label) }
                     .disabled(pending).help(source == nil ? "The driver chooses the paper tray." : "Only one tray is available.")
             }
             qualityPicker
             if let media = extra.first(where:{$0.title == "Paper type"}) { picker(media,media.title) }
             ForEach(options.filter { ["Quiet Mode","Borderless"].contains($0.title) }) { item in
-                Picker(item.title,selection:Binding<String>(get:{selections[item.id] ?? ""},set:{ value in
+                HStack {
+                    Text(item.title).frame(width:86,alignment:.leading)
+                    Picker(item.title,selection:Binding<String>(get:{selections[item.id] ?? ""},set:{ value in
                     selections[item.id] = value.isEmpty ? nil : value
                 })) {
                     Text("Default").tag("")
                     ForEach(item.values,id:\.self) { value in Text(item.name(value)).tag(value) }
-                }.pickerStyle(.segmented).controlSize(.regular)
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.regular)
+                }
                 if let value = selections[item.id], item.name(value) == "On" {
                     Text(item.title == "Quiet Mode" ? "Printing may take longer." : "Use a supported paper size and type. Edges may be cropped.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -464,7 +482,17 @@ struct DeviceControls:View {
             let result = await Task.detached(priority:.utility) { try? DeviceOption.read(queue) }.value
             guard !Task.isCancelled else { return }
             problem = result == nil ? "Couldn’t read the driver. Try refreshing." : ""
-            options = result ?? []
+            if let result {
+                options = result
+                let kept = selections.filter { entry in result.contains { $0.id == entry.key && $0.values.contains(entry.value) } }
+                if kept != selections {
+                    selections = kept
+                    problem = "Unavailable options were reset. Review before printing."
+                }
+            } else {
+                pending = false
+                return
+            }
             var supported = Set(PaperStock.all.filter { $0.driverName(options) != nil }.map(\.id))
             if supported.isEmpty { supported = Set(PaperStock.all.map(\.id)) }
             if PaperStock.customAllowed(options) { supported.insert("Custom") }
@@ -487,7 +515,7 @@ enum ServiceAction:String,CaseIterable,Identifiable {
     }
     var detail:String {
         switch self {
-        case .clean: return "Uses ink. Keep the printer on until cleaning finishes."
+        case .clean: return "Cleaning uses ink. Leave the printer on until it finishes."
         case .test: return "Load plain paper. The printer chooses the test pattern."
         case .levels: return "Ask the printer for updated ink or toner levels."
         }
@@ -498,7 +526,6 @@ struct DriverProfile {
     var names = [String:String]()
     var commands = Set<String>()
     var filter = false
-    var utility:URL?
     var actions:[ServiceAction] { filter ? ServiceAction.allCases.filter { commands.contains($0.rawValue.lowercased()) } : [] }
 
     init(queue:String) {
@@ -521,10 +548,6 @@ struct DriverProfile {
                 commands.formUnion(value.lowercased().split(whereSeparator:{$0.isWhitespace || $0 == ","}).map(String.init))
             case "cupsFilter","cupsFilter2":
                 if value.hasPrefix("application/vnd.cups-command ") { filter = true }
-            case "APPrinterUtilityPath":
-                let url = URL(fileURLWithPath:value).resolvingSymlinksInPath().standardizedFileURL
-                if url.path.hasPrefix("/Library/Printers/"), url.pathExtension == "app",
-                   FileManager.default.fileExists(atPath:url.path) { utility = url }
             default:
                 guard let slash = key.firstIndex(of:"/") else { continue }
                 let token = String(key[..<slash]).lowercased()

@@ -12,7 +12,12 @@ def validate(folder):
             assert im.width >= 900 and im.height >= 600 and 1.1 < im.width/im.height < 2, name
             frame = im.convert('RGB').resize((240,160))
             assert min(ImageStat.Stat(frame).stddev)>15, name+' empty'
-            assert all(sum(ImageStat.Stat(ImageChops.difference(frame,f)).mean)>7 for f in frames), name+' duplicate'
+            for previous in frames:
+                diff = ImageChops.difference(frame,previous).convert('L')
+                changed = sum(diff.histogram()[20:]) / (diff.width*diff.height)
+                print(name,'changed area',round(changed,4),flush=True)
+                # Page controls change a localized area of the window.
+                assert changed > 0.012, name+' duplicate' 
             frames.append(frame)
             if name != 'scan':
                 # Require the colored lake illustration, including the PDFKit layer.

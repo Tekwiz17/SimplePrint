@@ -18,7 +18,7 @@ def validate(folder):
                 changed = sum(diff.histogram()[20:]) / (diff.width*diff.height)
                 print(name,'changed area',round(changed,4),flush=True)
                 # Page controls change a localized area of the window.
-                assert changed > 0.012, name+' duplicate' 
+                assert changed > 0.012, name+' duplicate'
             frames.append(frame)
             if name != 'scan':
                 # Require the colored lake illustration, including the PDFKit layer.

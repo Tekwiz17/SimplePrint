@@ -45,40 +45,31 @@ enum StudioShots {
         guard let view = window.contentView?.superview, window.isVisible else { exit(2) }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(3) }
-        view.cacheDisplay(in:view.bounds,to:bitmap)
-        // PDFKit uses tiled layers that cacheDisplay can omit on virtual Macs.
-        // Ask PDFKit for the actual visible pages and their on-screen geometry.
-        func drawPages(_ child:NSView) {
+        // PDFKit's tiled backing layers are omitted by cacheDisplay on virtual Macs.
+        // Attach PDFKit's own page render inside the PDF view so AppKit handles
+        // clipping and coordinate conversion, including flipped window frames.
+        var tiles = [NSImageView]()
+        func prepare(_ child:NSView) {
             guard let pdf = child as? PDFView else {
-                child.subviews.forEach { drawPages($0) }
+                child.subviews.forEach { prepare($0) }
                 return
             }
-            let viewport = pdf.convert(pdf.visibleRect,to:view)
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(rect:viewport).addClip()
+            print(name,"viewport",pdf.bounds)
             for page in pdf.visiblePages {
-                let rect = pdf.convert(pdf.convert(page.bounds(for:pdf.displayBox),from:page),to:view)
-                guard rect.intersects(viewport),rect.width>10,rect.height>10 else { continue }
-                let size = NSSize(width:rect.width*2,height:rect.height*2)
-                let image = page.thumbnail(of:size,for:pdf.displayBox)
-                image.draw(in:rect,from:.zero,operation:.sourceOver,fraction:1)
+                let rect = pdf.convert(page.bounds(for:pdf.displayBox),from:page)
+                guard rect.intersects(pdf.visibleRect),rect.width>10,rect.height>10 else { continue }
+                let tile = NSImageView(frame:rect)
+                tile.imageScaling = .scaleAxesIndependently
+                tile.image = page.thumbnail(of:NSSize(width:rect.width*2,height:rect.height*2),for:pdf.displayBox)
+                pdf.clipsToBounds = true
+                pdf.addSubview(tile)
+                tiles.append(tile)
             }
-            NSGraphicsContext.restoreGraphicsState()
         }
-        if let graphics = NSGraphicsContext(bitmapImageRep:bitmap) {
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = graphics
-            let scale = NSAffineTransform()
-            scale.scaleX(by:CGFloat(bitmap.pixelsWide)/view.bounds.width,yBy:CGFloat(bitmap.pixelsHigh)/view.bounds.height)
-            if view.isFlipped {
-                scale.translateX(by:0,yBy:view.bounds.height)
-                scale.scaleX(by:1,yBy:-1)
-            }
-            scale.concat()
-            drawPages(view)
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        prepare(view)
+        defer { tiles.forEach { $0.removeFromSuperview() } }
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(3) }
+        view.cacheDisplay(in:view.bounds,to:bitmap)
         let folder = URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
         try! bitmap.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name+".png"))
     }

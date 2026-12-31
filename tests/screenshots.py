@@ -56,13 +56,13 @@ struct SimpleScan:App {'''),
         }
         return []
     }'''),
-            ('.sheet(isPresented:$manual) {','''.overlay {
+            ('.sheet(isPresented:$manual) {','''.onAppear {
             if StudioShots.mode == "methods" {
-                ManualScanner(direct:DirectScanner(),printer:nil,model:model,choose:choose)
-                    .background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:18)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.7) { manual = true }
             }
         }
-        .sheet(isPresented:$manual) {'''),('@State private var expanded = false','@State private var expanded = StudioShots.mode == "methods"'))
+        .sheet(isPresented:$manual) {'''),
+            ('@State private var expanded = false','@State private var expanded = StudioShots.mode == "methods"'))
         return
     template = Path('main.swift').read_text().split('application.finishLaunching()\nUserDefaults.standard.register',1)[1].split('application.run()',1)[0]
     patch('main.swift',('UserDefaults.standard.register'+template,'''let sceneName = StudioShots.mode
@@ -72,11 +72,35 @@ usbOptions["device-uri"] = "usb://Studio"
 let cable = Printer(id:"Studio_USB",options:usbOptions,standard:false)
 let sampleDevices = sceneName == "routes" ? [studio,cable] : [studio]
 UserDefaults.standard.register(defaults:["printer":studio.id,studio.pairKey(cable):true])
-if ["destination","routes","print","advanced","paper"].contains(sceneName) {
+if sceneName == "start" {
+    let document = StudioShots.document()
+    let host = NSWindow(contentRect:NSMakeRect(0,0,940,645),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+    let pdf = PDFView()
+    pdf.document = document
+    pdf.autoScales = true
+    host.contentView = pdf
+    host.title = "North Shore.pdf"
+    host.center()
+    host.makeKeyAndOrderFront(nil)
+    application.activate(ignoringOtherApps:true)
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+        let info = NSPrintInfo.shared
+        guard let queue = NSPrinter(name:"SimplePrint") else { exit(8) }
+        info.printer = queue
+        guard let job = document.printOperation(for:info,scalingMode:.pageScaleToFit,autoRotate:true) else { exit(9) }
+        job.jobTitle = host.title
+        job.showsPrintPanel = true
+        job.runModal(for:host,delegate:nil,didRun:nil,contextInfo:nil)
+        DispatchQueue.main.asyncAfter(deadline:.now()+4) {
+            StudioShots.save(host,sceneName)
+            exit(0)
+        }
+    }
+} else if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     let document = StudioShots.document()
     let panel = app.beginJob()
     app.show(document,document.dataRepresentation()!,in:panel,discovery:Task { sampleDevices },times:PreviewTimes())
-    DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
+    DispatchQueue.main.asyncAfter(deadline:.now()+2.1) {
         StudioShots.save(panel,sceneName)
         exit(0)
     }
@@ -85,7 +109,7 @@ if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     NSApp.applicationIconImage = NSImage(contentsOf:Bundle.main.url(forResource:"AppIcon",withExtension:"icns")!)
     app.settings()
     app.prefs!.setContentSize(NSSize(width:940,height:704))
-    DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
+    DispatchQueue.main.asyncAfter(deadline:.now()+2.1) {
         StudioShots.save(app.prefs!,sceneName)
         exit(0)
     }
@@ -112,25 +136,26 @@ if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     patch('PrinterWizard.swift',('.task(id:refreshID) {','.task(id:refreshID) { waiting = false; if !sceneName.isEmpty { return }'))
     patch('PrintDialog.swift',('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
         ('}.padding(4)\n                }\n                Divider()', '}.padding(4)\n                }.defaultScrollAnchor(sceneName == "advanced" ? .bottom : .top)\n                Divider()'),
-        ('         .onChange(of:name,initial:true)', '''         .overlay {
-             if sceneName == "paper" {
-                 PaperPicker(paper:$format.paper).shotList.background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:14)
-             }
-         }
-         .onChange(of:name,initial:true)'''),
-        ('if name.isEmpty {\n                PaperPicker','if sceneName == "paper" { EmptyView() } else if name.isEmpty {\n                PaperPicker'))
-    paper = Path('DeviceOptions.swift').read_text().split('    var body:some View {',1)[1].split('        }.onChange(of:scope,initial:true)',1)[0]
+        ('.popover(isPresented:$showing)', '''.onAppear {
+                    if sceneName == "destination" {
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { showing = true }
+                    }
+                }.popover(isPresented:$showing)'''))
+    patch('DeviceOptions.swift',('.popover(isPresented:$open)', '''.onAppear {
+                if sceneName == "paper" {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { open = true }
+                }
+            }.popover(isPresented:$open)'''))
 
-    panel = paper.split('.popover(isPresented:$open) {',1)[1].rsplit('}',1)[0]
-    patch('DeviceOptions.swift',('    var body:some View {','    var shotList:some View {'+panel+'    }\n    var body:some View {'))
-
-prints = 'destination routes print paper advanced general presets add ink drivers driver-detail diagnostics updates about'.split()
+prints = 'start destination routes print paper advanced general presets add ink drivers driver-detail diagnostics updates about'.split()
 scans = 'connect methods scan scanning preview crop review'.split()
 names = prints+scans
 
 def validate(folder):
     frames = []
     for name in names:
+        if name in ('start','destination','paper','methods'):
+            assert (folder/(name+'.layer')).exists(), name+' missing native window'
         with Image.open(folder / (name+'.png')) as im:
             assert im.width >= 820 and im.height >= 600 and 1.1 < im.width/im.height < 2, name
             frame = im.convert('RGB').resize((240,160))

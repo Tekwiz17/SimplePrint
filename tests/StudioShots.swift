@@ -79,6 +79,60 @@ enum StudioShots {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { exit(3) }
         view.cacheDisplay(in:view.bounds,to:bitmap)
         let folder = URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
-        try! bitmap.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name+".png"))
+        // SwiftUI presents sheets and popovers in separate AppKit windows.
+        // Capture only this process's windows, preserving their screen offsets.
+        let layered = ["start","destination","paper","methods"].contains(name)
+        let candidates = NSApp.windows.filter {
+            $0 !== window && $0.isVisible && $0.frame.width > 240 && $0.frame.height > 95
+                && $0.frame.intersects(window.frame) && $0.alphaValue > 0
+        }
+        if layered {
+            for w in candidates { print("layer",name,type(of:w),w.frame) }
+        }
+        let popup = window.attachedSheet ?? candidates.max {
+            $0.frame.width*$0.frame.height < $1.frame.width*$1.frame.height
+        }
+        let output = folder.appendingPathComponent(name+".png")
+        guard layered, let child = popup, let frame = child.contentView?.superview else {
+            try! bitmap.representation(using:.png,properties:[:])!.write(to:output)
+            return
+        }
+        frame.layoutSubtreeIfNeeded()
+        frame.displayIfNeeded()
+        let file = folder.appendingPathComponent(name+"-panel.png")
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+        task.arguments = ["-x","-o","-l",String(child.windowNumber),file.path]
+        if (try? task.run()) != nil { task.waitUntilExit() }
+        let panel:NSImage
+        if let captured = NSImage(contentsOf:file) {
+            panel = captured
+        } else {
+            print("capture: AppKit fallback",name)
+            guard let rep = frame.bitmapImageRepForCachingDisplay(in:frame.bounds) else { exit(6) }
+            frame.cacheDisplay(in:frame.bounds,to:rep)
+            panel = NSImage(size:frame.bounds.size)
+            panel.addRepresentation(rep)
+        }
+        let union = window.frame.union(child.frame)
+        let canvas = NSImage(size:union.size)
+        canvas.lockFocus()
+        let base = NSImage(size:window.frame.size)
+        base.addRepresentation(bitmap)
+        base.draw(in:window.frame.offsetBy(dx:-union.minX,dy:-union.minY))
+        if window.attachedSheet != nil {
+            NSColor.black.withAlphaComponent(0.18).setFill()
+            window.frame.offsetBy(dx:-union.minX,dy:-union.minY).fill()
+        }
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 12
+        shadow.shadowOffset = NSSize(width:0,height:-3)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.32)
+        shadow.set()
+        panel.draw(in:child.frame.offsetBy(dx:-union.minX,dy:-union.minY))
+        canvas.unlockFocus()
+        let result = NSBitmapImageRep(data:canvas.tiffRepresentation!)!
+        try! result.representation(using:.png,properties:[:])!.write(to:output)
+        try! Data(name.utf8).write(to:folder.appendingPathComponent(name+".layer"))
     }
 }

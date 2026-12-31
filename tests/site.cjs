@@ -45,12 +45,18 @@ const assert = require('node:assert/strict')
           }
         }
         if(path==='simpleprint') {
+          for(const key of ['gray','earlier','duplex']) {
+            await page.locator('.choices button').nth({gray:1,earlier:2,duplex:0}[key]).click()
+            assert.equal(await page.locator('#pair video').count(),2)
+            assert.equal(await page.locator('#pair video').first().getAttribute('src'),'/'+key+'-mac.mp4')
+            assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+          }
           const film=page.locator('.film video')
           assert(await film.evaluate(v=>v.paused && v.controls && !v.autoplay && v.preload==='none'))
           assert.equal(await page.locator('.film a').getAttribute('href'),'/SimplePrint.gif')
           if(width===1280) {
             await film.evaluate(async v=>{await v.play();v.pause()})
-            assert(await film.evaluate(v=>v.duration>32 && v.videoWidth===930))
+            assert(await film.evaluate(v=>v.duration>54 && v.videoWidth===1312))
           }
         } else assert.equal(await page.locator('video').count(),0)
         if(path.startsWith('simple')) {
@@ -58,7 +64,7 @@ const assert = require('node:assert/strict')
           assert.equal(await page.getByText('Changelog').getAttribute('href'),'/changelog?app='+path)
         }
         if (path.startsWith('simple')) {
-          assert.equal(await page.locator('figure').count(),path==='simpleprint'?14:7)
+          assert.equal(await page.locator('figure').count(),path==='simpleprint'?15:7)
           assert.equal(await page.locator('.demo,output').count(),0)
           assert(await page.evaluate(async()=> {
             const pictures = [...document.querySelectorAll('figure img')]
@@ -88,4 +94,3 @@ const assert = require('node:assert/strict')
     assert.deepEqual(errors,[])
   } finally { await browser.close() }
 })()
-

@@ -4,8 +4,8 @@ const page=location.pathname.split('/')[1].replace('.html','')
 const scan=page==='simplescan'
 const product=scan?'SimpleScan':'SimplePrint'
 const apps=[
- {name:'SimplePrint',icon:'print',shot:'destination',desc:'Preview pages and set up your print job.'},
- {name:'SimpleScan',icon:'scan',shot:'scan',desc:'Turn scanned pages into searchable PDFs.',parent:'SimplePrint'}
+ {name:'SimplePrint',icon:'print',shot:'destination',desc:'Skip blank pages and rearrange a PDF before printing.'},
+ {name:'SimpleScan',icon:'scan',shot:'scan',desc:'Scan, crop and save searchable PDFs on your Mac.',parent:'SimplePrint'}
 ]
 const app=apps.find(a=>a.name.toLowerCase()===page)
 const selected=apps.find(a=>a.name.toLowerCase()===new URLSearchParams(location.search).get('app'))
@@ -15,7 +15,7 @@ function intro(title,sub,links=''){
  return '<header class="intro reveal"><h1>'+title+'</h1><p>'+sub+'</p>'+links+'</header>'
 }
 function home(){
- return intro('SimpleSuite Apps','Free, open-source apps for macOS.')+'<div class="shelf">'+apps.map(({name,icon,shot,desc,parent})=>
+ return intro('SimpleSuite Apps','Print just the pages you need. Turn scans into searchable PDFs. Free and open source for Mac.')+'<div class="shelf">'+apps.map(({name,icon,shot,desc,parent})=>
   `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${shot}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'+highlights()
 }
 const tours={
@@ -34,6 +34,7 @@ const tours={
    ['add','Add a printer','Choose a nearby printer or enter its address. Check the driver before adding the printer to your Mac.'],
    ['ink','Check supplies','Expand a printer to see the ink or toner levels it reports. Offline readings may be out of date.'],
    ['drivers','Find a driver','Check for driver updates, search the supported models or import a custom driver.'],
+   ['driver-detail','Compare driver options','Check which driver each connection uses and see whether a manufacturer package is available.'],
    ['diagnostics','Check the receiver','If a preview doesn’t open, check the receiver in Diagnostics. Wait for Listening before sending another document.'],
    ['updates','Keep both apps current','Check for updates here or turn on daily checks. SimplePrint includes the matching SimpleScan version.'],
    ['about','Get support','Check the installed version, read the license or report an issue on GitHub.']
@@ -53,13 +54,62 @@ const tours={
   ]]
  ]
 }
+const trials=[
+ ['Two-sided','duplex','12.30','5.02','Off → Long-edge binding','One-sided → Two-sided','The driver asks how to flip the sheet. SimplePrint uses the long edge for portrait pages.'],
+ ['Black & white','gray','10.79','5.81','Grayscale on','Color → Black & white','In macOS, Grayscale is inside Print Settings. SimplePrint puts it beside the preview.'],
+ ['Earlier test','earlier','15.86','10.30','Grayscale on','Color → Black & white','An earlier run of the same color change, before the faster print handoff.']
+]
+function compare(){
+ if(scan)return ''
+ return `<section class="compare" aria-label="Compare print settings">
+ <div class="choices">${trials.map(([label],i)=>`<button aria-pressed="${!i}" data-test="${i}">${label}</button>`).join('')}</div>
+ <div id="pair"></div>
+ <p class="fine">Total recording times at normal speed, including clicks and pauses. Clips end at different points in setup. They don’t measure time to paper.</p>
+ <details><summary>See the old handoff · 8.34 s</summary><p>Watch the wait between clicking Print and seeing the preview in an earlier build.</p>
+ <video controls muted playsinline preload="none" poster="/before.webp" src="/before.mp4" aria-label="Earlier SimplePrint handoff"></video></details></section>`
+}
+function mountTrials(){
+ const box=$('#pair')
+ function show(i){
+  box.querySelectorAll('video').forEach(v=>v.pause())
+  const [label,key,a,b,mac,ours,note]=trials[i]
+  const clip=(id,name,time,change)=>`<div class="take"><div class="clock">${name}<strong>${time} s</strong></div>
+    <video controls playsinline muted preload="none" aria-label="${name}, ${label}" poster="/${key}-${id}.webp" src="/${key}-${id}.mp4"></video>
+    <p>${change}</p></div>`
+  box.innerHTML='<div class="takes">'+clip('mac','macOS',a,mac)+clip('print','SimplePrint',b,ours)+'</div><div class="playrow"><button class="pill">Play both</button><p>'+note+'</p></div>'
+  const videos=[...box.querySelectorAll('video')]
+  const button=box.querySelector('button')
+  const running=()=>videos.some(v=>!v.paused)
+  function update(){
+   button.textContent=running()?'Pause both':videos.some(v=>v.ended)?'Replay both':videos.some(v=>v.currentTime>0)?'Resume both':'Play both'
+  }
+  for(const v of videos)for(const event of ['play','pause','ended','seeked'])v.addEventListener(event,update)
+  button.onclick=async()=>{
+   if(running()){videos.forEach(v=>v.pause());return}
+   const start=videos.some(v=>v.ended)?0:Math.min(...videos.map(v=>v.currentTime))
+   try{
+    await Promise.all(videos.map(v=>{v.currentTime=start;return v.play()}))
+   }catch{
+    videos.forEach(v=>v.pause())
+    if(button.isConnected)box.querySelector('.playrow p').textContent='Use the controls on each video to play it separately.'
+   }
+  }
+ }
+ const buttons=[...document.querySelectorAll('.choices button')]
+ buttons.forEach((button,i)=>button.onclick=()=>{
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+  show(i)
+ })
+ show(0)
+}
+
 function walkthrough(){
  if(page!=='simpleprint')return ''
  return `<section class="film" aria-labelledby="film-title">
   <div><h2 id="film-title">From ⌘P to the final preview</h2>
   <a href="/SimplePrint.gif" download>Download GIF ↓</a></div>
-  <p id="film-description">Watch a four-page travel guide go through SimplePrint. Skip the blank page, check the remaining pages and send the job to your printer.</p>
-  <video aria-label="SimplePrint walkthrough" aria-describedby="film-description" controls playsinline muted preload="none" width="930" height="428" poster="/demo.webp" src="/demo.mp4"></video>
+  <p id="film-description">Follow a three-page PDF from Preview to SimplePrint. Change the color, adjust scale, skip a page and rotate another.</p>
+  <video aria-label="SimplePrint walkthrough" aria-describedby="film-description" controls playsinline muted preload="none" width="1312" height="762" poster="/demo.webp" src="/demo.mp4"></video>
  </section>`
 }
 function detail(){
@@ -74,13 +124,13 @@ function detail(){
     </a>
     <figcaption><h3>${heading}</h3><p>${copy}</p></figcaption>
    </figure>`).join('')}</div></section>`).join('')
- return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Install SimplePrint to use SimpleScan. Both apps come in one download.':'Preview your pages, choose a printer and check how much paper you’ll use.','<div class="buttons">'+button+source+'</div>')+
-  '<div class="chapters">'+links+'</div>'+walkthrough()+sections+
+ return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Install SimplePrint to use SimpleScan. Both apps come in one download.':'Remove blank pages, reorder a PDF and check the sheet count before you print on Mac.','<div class="buttons">'+button+source+'</div>')+
+  compare()+'<div class="chapters">'+links+'</div>'+walkthrough()+sections+
   '<p class="note">Original screenshots with private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
 }
 function install(){
  return intro('Install SimplePrint',selected?.parent?'SimpleScan comes with SimplePrint. Follow these steps, then open SimpleScan from Settings.':'Includes SimpleScan. Requires macOS 14 or later.')+
- '<section class="section guide"><h2>Direct download</h2><p>This open-source build is ad-hoc signed and isn’t notarized by Apple. Check the GitHub build attestation before opening it.</p><a class="pill" href="'+repo+'/releases/latest/download/SimplePrint.zip">Download SimplePrint.zip ↓</a> &nbsp; <a class="link" href="'+repo+'#verify-the-download">Verify download ↗</a><ol><li>Unzip the download and move SimplePrint to Applications.</li><li>Open SimplePrint and choose Set Up SimplePrint. macOS asks for administrator approval to add the virtual printer.</li><li>For scanning, choose Open SimpleScan in Settings. You can then pin SimpleScan to the Dock.</li></ol><details><summary>Install with Homebrew</summary><p>The cask clears extended attributes, including quarantine. Review the <a class="link" href="'+repo+'/blob/main/Casks/simpleprint.rb">cask</a> before installing.</p><pre>brew tap tekwiz17/simpleprint '+repo+'\nbrew install --cask tekwiz17/simpleprint/simpleprint</pre></details><a class="link" href="'+repo+'/blob/main/GUIDE.md">Read the guide ↗</a></section>'
+ '<section class="section guide"><h2>Direct download</h2><p>This open-source build is ad-hoc signed and isn’t notarized by Apple. Check the GitHub build attestation before opening it.</p><a class="pill" href="'+repo+'/releases/latest/download/SimplePrint.zip">Download SimplePrint.zip ↓</a> &nbsp; <a class="link" href="'+repo+'/blob/main/SECURITY.md#verify-the-download">Verify download ↗</a><ol><li>Unzip the download and move SimplePrint to Applications.</li><li>Open SimplePrint and choose Set Up SimplePrint. macOS asks for administrator approval to add the virtual printer.</li><li>For scanning, choose Open SimpleScan in Settings. You can then pin SimpleScan to the Dock.</li></ol><details><summary>Install with Homebrew</summary><p>The cask clears extended attributes, including quarantine. Review the <a class="link" href="'+repo+'/blob/main/Casks/simpleprint.rb">cask</a> before installing.</p><pre>brew tap tekwiz17/simpleprint '+repo+'\nbrew install --cask tekwiz17/simpleprint/simpleprint</pre></details><a class="link" href="'+repo+'/blob/main/GUIDE.md">Read the guide ↗</a></section>'
 }
 async function releases(){
  let data=[]
@@ -111,6 +161,7 @@ async function releases(){
  }catch{}
 }
 $('main').innerHTML=page==='install'?install():page==='changelog'&&selected?intro(selected.name+' changelog','Changes included in the SimplePrint download.')+'<div id="entries"></div><a class="link" href="'+repo+'/releases">All releases on GitHub ↗</a>':app?detail():home()
+if(page==='simpleprint')mountTrials()
 if(page==='changelog'&&selected)releases()
 if(selected && ['install','changelog'].includes(page)){
  const back=document.createElement('a')

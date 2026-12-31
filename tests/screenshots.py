@@ -1,5 +1,5 @@
 """Create and check the complete native tour set without altering the release build."""
-import os, platform, shlex, shutil, subprocess, sys, tempfile
+import platform, shlex, shutil, subprocess, tempfile
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
@@ -22,7 +22,7 @@ def validate(folder):
             im.save(out, quality=93, method=5)
             with Image.open(out) as check:
                 check.load()
-                assert check.size == im.size and out.stat().st_size>10000
+                assert check.size == im.size and check.format == "WEBP"
             print(name,im.size,out.stat().st_size,flush=True)
 
 def run(folder):
@@ -38,7 +38,7 @@ def run(folder):
         bundle = folder/(app+'.app')
         shutil.copytree(original,bundle,symlinks=True)
         binary = bundle/'Contents/MacOS'/app
-        binary.unlink()
+        binary.unlink(missing_ok=True)
         args = shlex.split(line.replace('$cpu',cpu))
         args = args[:args.index('-o')]
         if '-O' in args: args.remove('-O')

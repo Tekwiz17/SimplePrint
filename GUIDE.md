@@ -33,7 +33,7 @@ Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include o
 
 **Skip blank pages** scans locally when enabled. The scan keeps pages with text, annotations or visible marks. Check the thumbnails before printing, especially for faint scans and intentional blank backs. Click a skipped page to restore it.
 
-**Save ink** lightens the output with a 22% white overlay. This affects text and images. Actual ink savings depend on the driver and media.
+**Save ink** in **Advanced** lightens the output with a 22% white overlay. This affects text and images. Actual ink savings depend on the driver and media.
 
 **⌘,** opens Settings without closing the job. While the panel is open, printer status refreshes every five seconds. Supply levels appear when provided by the queue.
 
@@ -112,7 +112,7 @@ In SimpleScan, **Find Edges** suggests a crop on your Mac. Adjust the handles be
 1. From SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). The first click sets up the bundled scanner in **~/Applications** for your account and launches it. No second download.
 2. Connect by USB or join the same network and allow Local Network access. SimpleScan checks SimplePrint’s printers for scan support and also finds nearby scanners. **Auto-connect** selects a single scanner on first use and remembers your choice. If several appear, click the one you want. Use **Change** or **Change Scanner** to switch or turn off auto-connect.
 3. Scan a page, check the preview and click **Add Page**. Originals stay in **Pictures/SimpleScan**. The folder button opens that folder. **Add PDF or Image** appears in Review after the first page.
-4. In **Review**, drag pages into order, crop or rotate a page, or remove it. Use **Scan Another Page** to return to the scanner. If a scan returns several pages, **Add All** accepts the remaining previews in order.
+4. In **Review**, drag pages into order, crop or rotate a page, or remove it. Use **Scan Next** to return to the scanner. If a scan returns several pages, **Add All** accepts the remaining previews in order.
 5. Save with **Save PDF** (⌘S). **New Document** (⌘N) starts another PDF with the current scanner and asks about unsaved edits first.
 
 **Undo and redo** — Use the toolbar arrows (⌘Z and ⇧⌘Z) for up to 30 recent edits, including imports and page removal. Undoing an addition removes it from the document. Redo restores it. Original files stay on disk. Starting a new document clears the history.

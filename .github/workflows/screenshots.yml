@@ -1,5 +1,9 @@
 name: Refresh native screenshots
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/screenshots.yml']
 permissions:
   contents: write
 jobs:
@@ -11,7 +15,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash build.sh
+      - name: Prepare native-only capture bundles
+        run: |
+          mkdir -p SimplePrint.app/Contents/{MacOS,Resources}
+          cp Info.plist SimplePrint.app/Contents/
+          cp Drivers.json SimplePrint.ppd SimplePrint.app/Contents/Resources/
+          scan=SimplePrint.app/Contents/Helpers/SimpleScan.app/Contents
+          mkdir -p "$scan/MacOS"
+          cp Scan.plist "$scan/Info.plist"
+          clang -target "$(uname -m)-apple-macos14.0" -c Receiver.c -o "receiver-$(uname -m).o"
       - run: bash tests/publish-shots.sh
         env:
           GH_TOKEN: ${{ github.token }}

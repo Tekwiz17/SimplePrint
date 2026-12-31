@@ -53,7 +53,7 @@ SimplePrint is open source and isn’t notarized by Apple. macOS asks for admin 
 
 1. In SimplePrint Settings, click **Open SimpleScan** (⇧⌘S). After the first launch, you can open it independently from Finder or pin it to the Dock.
 2. Choose a scanner or select **Set up from SimplePrint**. For Wi-Fi, join the same network and allow Local Network access.
-3. Click **Scan**, review the page, then click **Add Page**. Use **Scan Another Page** to continue.
+3. Click **Scan**, review the page, then click **Add Page**. Use **Scan Next** to continue.
 4. Choose **Save PDF** (⌘S). Enable **Make text searchable on this Mac** if you want to search the scanned text.
 
 Originals stay in `~/Pictures/SimpleScan`. Cropping changes the visible area and does not redact content.

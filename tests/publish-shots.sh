@@ -5,8 +5,8 @@ python3 -m venv "$RUNNER_TEMP/shot-tools"
 "$RUNNER_TEMP/shot-tools/bin/python" tests/screenshots.py
 gh auth setup-git
 git fetch --no-tags origin main
-# Allow only the cask pin to have changed during capture.
-git diff --exit-code "$GITHUB_SHA" FETCH_HEAD -- . ':!Casks/simpleprint.rb' > /dev/null
+# Keep unrelated docs, cask and workflow changes. Never replace a newer UI or tour.
+git diff --exit-code "$GITHUB_SHA" FETCH_HEAD -- . ':!Casks/simpleprint.rb' ':!*.md' ':!.github/workflows/*' > /dev/null
 dest="$RUNNER_TEMP/screens"
 git worktree add --detach "$dest" FETCH_HEAD
 for shot in destination print scan preview review; do

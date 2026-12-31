@@ -14,9 +14,32 @@ const source='<a class="link github" href="'+repo+'"><img src="/github.svg" widt
 function intro(title,sub,links=''){
  return '<header class="intro reveal"><h1>'+title+'</h1><p>'+sub+'</p>'+links+'</header>'
 }
+const download = repo+'/releases/latest/download/SimplePrint.zip'
+const getMac = `<a class="pill" href="${download}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Download for Mac</a>`
 function home(){
- return intro('SimpleSuite Apps','Print just the pages you need. Turn scans into searchable PDFs. Free and open source for Mac.')+'<div class="shelf">'+apps.map(({name,icon,shot,desc,parent})=>
-  `<a href="/${name.toLowerCase()}" class="card ${icon}"><div class="identity"><img src="/${icon}.svg" alt=""><h2>${name}</h2></div><p>${desc}</p><span class="arrow" aria-hidden="true">↗</span><div class="shot"><img src="/${shot}.webp" alt="${name} window"></div><div class="caption">${parent?'Included with '+parent:'macOS 14 or later'}<strong>Explore →</strong></div></a>`).join('')+'</div>'+highlights()
+ document.body.classList.add('home')
+ return `<header class="welcome">
+ <div class="twins">${apps.map(a=>`<a href="/${a.name.toLowerCase()}"><img src="/${a.icon}.svg" alt="${a.name}"></a>`).join('')}</div>
+ <h1>A better way to print<br>and scan on Mac.</h1>
+ <p>Put your favorite print settings within reach. Scan straight to a searchable PDF without a bulky printer suite.</p>
+ <div class="buttons">${getMac}<a href="/install?app=simpleprint" class="steps">How to install <span aria-hidden="true">›</span></a></div>
+ <small>Free and open source forever. &nbsp;·&nbsp; macOS 14+</small>
+ <div class="desktop">${apps.map(a=>`<a href="/${a.name.toLowerCase()}" class="shot ${a.icon}Shot"><img fetchpriority="high" src="/${a.shot}.webp" alt="Explore ${a.name}"></a>`).join('')}</div>
+ </header>
+ <section class="products" aria-label="Mac apps">
+ ${apps.map(a=>`<article><div class="identity"><img src="/${a.icon}.svg" alt=""><h2>${a.name}</h2></div>
+ <p>${a.parent?'Scan, crop and combine pages on your Mac. Save a searchable PDF. SimpleScan comes with SimplePrint.':'A better print dialog for macOS, powered by a virtual printer. Press ⌘P, choose SimplePrint and edit your pages before you print.'}</p>
+ <a class="steps" href="/${a.name.toLowerCase()}">Explore ${a.name} ›</a></article>`).join('')}
+ </section>
+ ${highlights()}
+ <section id="faq"><h2>Questions</h2>
+ <details><summary>Does SimplePrint replace the Mac print dialog?</summary><p>You still start with ⌘P. Choose SimplePrint as the printer, leave all pages and one copy selected, then click Print. Your document opens in SimplePrint, where you choose the real printer and settings.</p></details>
+ <details><summary>Will my printer or scanner work?</summary><p>SimplePrint uses printers already set up on your Mac. Settings vary by driver. SimpleScan supports compatible USB and network scanners, including AirScan and WSD devices. Some models need a manufacturer driver. <a href="${repo}/blob/main/GUIDE.md#simplescan">Check scanning options ↗</a></p></details>
+ <details><summary>How do I open SimpleScan?</summary><p>Install SimplePrint and choose Open SimpleScan in Settings. After that you can launch SimpleScan from Spotlight or keep it in the Dock.</p></details>
+ <details><summary>Where do my documents go?</summary><p>Processing stays on your Mac. Print jobs go to the printer you choose. macOS can spool print jobs to disk, and SimpleScan keeps originals in Pictures/SimpleScan.</p></details>
+ <details><summary>Why does macOS show a warning?</summary><p>SimplePrint is ad-hoc signed and isn’t notarized by Apple. You can <a href="${repo}/blob/main/SECURITY.md">verify the GitHub build</a> before opening it. Setting up the virtual printer requires administrator approval.</p></details>
+ </section>
+ <section class="closing"><h2>Get SimplePrint</h2><p>Includes SimpleScan. Free and open source forever.</p><div class="buttons">${getMac}${source}</div><a class="steps" href="/install?app=simpleprint">Installation guide ›</a></section>`
 }
 const tours={
  simpleprint:[
@@ -60,7 +83,7 @@ const trials=[
 ]
 function compare(){
  if(scan)return ''
- return `<section class="compare" id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">Comparison</h2>
+ return `<section class="compare" id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">Compare with macOS</h2>
  <div class="choices">${trials.map(([label],i)=>`<button aria-pressed="${!i}" data-test="${i}">${label}</button>`).join('')}</div>
  <div id="pair"></div>
  <p class="fine">Total recording times at normal speed, including clicks and pauses. Clips end at different points in setup. They don’t measure time to paper.</p>
@@ -125,7 +148,7 @@ function detail(){
     </a>
     <figcaption><h3>${heading}</h3><p>${copy}</p></figcaption>
    </figure>`).join('')}</div></section>`).join('')
- return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Install SimplePrint to use SimpleScan. Both apps come in one download.':'Remove blank pages, reorder a PDF and check the sheet count before you print on Mac.','<div class="buttons">'+button+source+'</div>')+
+ return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Scan, crop and combine pages into a searchable PDF on your Mac. Included with SimplePrint.':'A better print dialog for macOS, powered by a virtual printer. Skip blank pages, rearrange your PDF and see the sheet count before you print.','<div class="buttons">'+button+source+'</div>')+
   compare()+'<div class="chapters">'+links+'</div>'+walkthrough()+sections+
   '<p class="note">Original screenshots with private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
 }
@@ -162,6 +185,7 @@ async function releases(){
  }catch{}
 }
 $('main').innerHTML=page==='install'?install():page==='changelog'&&selected?intro(selected.name+' changelog','Changes included in the SimplePrint download.')+'<div id="entries"></div><a class="link" href="'+repo+'/releases">All releases on GitHub ↗</a>':app?detail():home()
+if(location.hash==='#faq')$('#faq')?.scrollIntoView()
 if(page==='simpleprint'){
  mountTrials()
  document.querySelectorAll('details').forEach(el=>el.addEventListener('toggle',()=>{
@@ -178,8 +202,8 @@ if(selected && ['install','changelog'].includes(page)){
 }
 
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
- const cards=document.querySelectorAll('.card .shot')
- addEventListener('scroll',()=>cards.forEach((e,i)=>e.style.setProperty('--shift',Math.min(7,scrollY*.035)*(i?1:-1)+'px')),{passive:true})
+ const cards=document.querySelectorAll('.desktop .shot')
+ addEventListener('scroll',()=>cards.forEach((e,i)=>e.style.setProperty('--shift',Math.min(24,scrollY*.055)*(i?1:-1)+'px')),{passive:true})
  const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('reveal');io.unobserve(e.target)}}))
  document.querySelectorAll('figure,.section').forEach(el=>io.observe(el))
 }
@@ -234,7 +258,7 @@ function setupViewer(){
 setupViewer()
 
 function highlights(){
- const picks=['paper','print','crop','review']
+ const picks=['print','paper','crop','review']
  const items=picks.map((id,i)=>{
   const {name,icon}=apps[i<2?0:1]
   const slug=name.toLowerCase()
@@ -243,7 +267,7 @@ function highlights(){
    caption:`<div class="moment"><small><img src="/${icon}.svg" alt="">${name}</small>
     <h3>${title}</h3><p>${copy}</p><a href="/${slug}#feature-${id}">Explore ${name} →</a></div>`}
  })
- return `<section class="highlights"><h2>Inside the apps</h2>
+ return `<section class="highlights"><h2>From paper to PDF and back.</h2>
   <div class="reel"><div class="stage">${items.map(x=>x.image).join('')}<div class="meter" aria-hidden="true"></div></div>
   <div>${items.map(x=>x.caption).join('')}</div></div></section>`
 }

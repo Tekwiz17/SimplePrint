@@ -1,3 +1,4 @@
+- Choose extra driver-specific modes in the Quality menu. Picking a resolution clears conflicting quality overrides.
 - Find Maintenance beside Diagnostics. Choose a printer to see its available cleaning, self-test and supply controls.
 - Confirm ink and paper use before cleaning or printing a test page. SimplePrint checks the queue again before sending the request.
 - Choose Quiet Mode and Borderless in Advanced when the driver identifies both On and Off.

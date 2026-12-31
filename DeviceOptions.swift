@@ -385,11 +385,42 @@ struct DeviceControls:View {
             if value.isEmpty { selections.removeValue(forKey:item.id) }
             else {
                 selections[item.id] = value
-                if item.title == "Driver quality" || item.title == "Resolution" { quality = 0 }
+                if item.title == "Resolution" {
+                    quality = 0
+                    selections = selections.filter { DeviceOption.labels[$0.key.lowercased()] != "Driver quality" }
+                }
             }
         })) {
             Text(item.standard.flatMap { item.values.contains($0) ? $0 : nil }.map { "Default · "+item.name($0) } ?? "Printer default").tag("")
             ForEach(item.values,id:\.self) { value in Text(item.name(value)).tag(value) }
+        }
+    }
+    private var qualityPicker:some View {
+        let driver = options.first { $0.title == "Driver quality" }
+        let choice = Binding<String>(get:{
+            if let driver, let raw = selections[driver.id] { return "driver."+raw }
+            return String(quality)
+        },set:{ tag in
+            selections = selections.filter { !["Resolution","Driver quality"].contains(DeviceOption.labels[$0.key.lowercased()] ?? "") }
+            quality = Int(tag) ?? 0
+            if let driver, tag.hasPrefix("driver.") {
+                selections[driver.id] = String(tag.dropFirst(7))
+            }
+        })
+        return Picker("Quality",selection:choice) {
+            Text("Printer default").tag("0")
+            Text("Draft").tag("3")
+            Text("Normal").tag("4")
+            Text("High").tag("5")
+            if let driver {
+                let extra = driver.values.filter { value in
+                    ![3,4,5].contains { DeviceOption.qualityArgs($0,[driver]).last == driver.id+"="+value }
+                }
+                if !extra.isEmpty {
+                    Divider()
+                    ForEach(extra,id:\.self) { value in Text(driver.name(value)).tag("driver."+value) }
+                }
+            }
         }
     }
     var body:some View {
@@ -404,12 +435,7 @@ struct DeviceControls:View {
                 Picker("Paper tray",selection:.constant(label)) { Text(label).tag(label) }
                     .disabled(pending).help(source == nil ? "The driver chooses the paper tray." : "Only one tray is available.")
             }
-            Picker("Quality",selection:$quality) {
-                Text("Printer default").tag(0)
-                Text("Draft").tag(3)
-                Text("Normal").tag(4)
-                Text("High").tag(5)
-            }
+            qualityPicker
             if let media = extra.first(where:{$0.title == "Paper type"}) { picker(media,media.title) }
             ForEach(options.filter { ["Quiet Mode","Borderless"].contains($0.title) }) { item in
                 Picker(item.title,selection:Binding<String>(get:{selections[item.id] ?? ""},set:{ value in

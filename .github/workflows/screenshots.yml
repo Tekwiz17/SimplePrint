@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/screenshots.yml', 'tests/publish-shots.sh', 'tests/StudioShots.swift', 'tests/screenshots.py']
 permissions:
-  contents: write
+  contents: read
 jobs:
   refresh:
     if: github.ref == 'refs/heads/main'
@@ -26,6 +26,14 @@ jobs:
           mkdir -p "$scan/MacOS"
           cp Scan.plist "$scan/Info.plist"
           clang -target "$(uname -m)-apple-macos14.0" -c Receiver.c -o "receiver-$(uname -m).o"
+      - name: Register the disposable loopback destination
+        run: |
+          sudo lpadmin -p SimplePrint -D SimplePrint -v socket://127.0.0.1:49371 -P "$PWD/SimplePrint.ppd" -E
+          lpoptions -d SimplePrint
       - run: bash tests/publish-shots.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-tour
+          path: ${{ runner.temp }}/tour/*.webp
+          if-no-files-found: error
+          retention-days: 14

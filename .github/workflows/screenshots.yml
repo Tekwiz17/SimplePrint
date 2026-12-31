@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/screenshots.yml']
+    paths: ['.github/workflows/screenshots.yml', 'tests/publish-shots.sh', 'tests/StudioShots.swift', 'tests/screenshots.py']
 permissions:
   contents: write
 jobs:

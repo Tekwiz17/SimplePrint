@@ -28,11 +28,8 @@ extension Printer {
         !offline && guidance == nil && !paused && !rejecting
     }
     var supplies:String {
-        let names = (options["marker-names"] ?? "").components(separatedBy:",")
-        return (options["marker-levels"] ?? "").split(separator:",").enumerated().compactMap { index, value -> String? in
-            guard let level = Int(value), (0...100).contains(level) else { return nil }
-            let title = index < names.count && !names[index].isEmpty ? names[index] : "Supply \(index+1)"
-            return "\(title) \(level)%"
+        levels.compactMap { supply in
+            supply.value.map { "\(supply.label) \($0)%" }
         }.joined(separator:" · ")
     }
     var status:String {
@@ -41,7 +38,7 @@ extension Printer {
         if ["offline","not-connected","printer-unreachable","connecting-to-device","shutdown"].contains(where:{ reasons.contains($0) }) { return "Offline" }
         if reasons.contains("media-jam") { return "Paper jam" }
         if reasons.contains("cover-open") { return "Cover open" }
-        if reasons.contains("marker-supply-empty") { return "Replace ink or toner" }
+        if reasons.contains("marker-supply-empty") || reasons.contains("toner-empty") { return "Replace ink or toner" }
         if reasons.contains("media-empty") { return "Out of paper" }
         if rejecting { return "Jobs paused" }
         if paused { return "Paused" }
@@ -112,12 +109,12 @@ func livePrinters() -> [Printer] {
         if device == 0 { break }
         defer { IOObjectRelease(device) }
         if let value = IORegistryEntryCreateCFProperty(device,"USB Serial Number" as CFString,kCFAllocatorDefault,0)?.takeRetainedValue() as? String {
-            serials.insert(value.lowercased())
+            serials.insert(value.trimmingCharacters(in:.whitespacesAndNewlines).lowercased())
         }
     }
     return queues.map { p in
         guard p.connection == "USB",
-              let serial = URLComponents(string:p.address)?.queryItems?.first(where:{$0.name == "serial"})?.value,
+              let serial = URLComponents(string:p.address)?.queryItems?.first(where:{$0.name == "serial"})?.value?.trimmingCharacters(in:.whitespacesAndNewlines).lowercased(),
               serial.count >= 5, Set(serial).count > 1, serial != "unknown", !serials.contains(serial) else { return p }
         var options = p.options
         options["simpleprint-usb"] = "missing"

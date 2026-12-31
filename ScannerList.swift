@@ -15,6 +15,12 @@ struct ScanSource:Hashable {
                   hosts.insert(host).inserted else { return }
             results.append(Self(title:title,address:address,method:mode,paired:paired))
         }
+        // Keep a known working port and resource path ahead of generic Bonjour results.
+        if ["WSD","AirScan"].contains(method), let host = (try? ScanLink.address(saved,wsd:method == "WSD"))?.url.host {
+            let paired = printers.first { $0.connection == "Network" && URL(string:$0.address)?.host == host.lowercased() }
+            let title = resolved.keys.sorted().first { URL(string:resolved[$0] ?? "")?.host == host }
+            insert(paired?.name ?? title ?? host,saved,method,paired != nil)
+        }
         for (title,address) in resolved.sorted(by:{$0.key < $1.key}) {
             let match = printers.filter { $0.connection == "Network" && Studio.matches($0,title) }
             insert(match.count == 1 ? match[0].name : title,address,"Auto",match.count == 1)
@@ -33,8 +39,8 @@ struct ScanSource:Hashable {
            let p = try? await link.inspect() { return p }
         guard !Task.isCancelled, method != "AirScan",
               let host = (try? ScanLink.address(address,wsd:false))?.url.host,
-              var link = try? ScanLink.address(method == "WSD" ? address : host,wsd:true) else { return nil }
-        if link.url.path == "/", let found = try? await link.resolveWSD() { link = found }
+              let link = try? ScanLink.address(method == "WSD" ? address : host,wsd:true) else { return nil }
+        if link.url.path == "/", let found = try? await link.resolveWSD() { return found }
         guard !Task.isCancelled else { return nil }
         return try? await link.inspect()
     }

@@ -109,7 +109,15 @@ struct ScanLink:Identifiable,Equatable {
         guard response.statusCode == 200 else { throw ScanIssue("Scanner service returned HTTP \(response.statusCode).") }
         return try ScanProfile(self,ScanXML(data))
     }
-    func resolveWSD() async throws -> ScanLink {
+    static func localEndpoints(_ values:[String],host:String) -> [ScanLink] {
+        var seen = Set<String>()
+        return values.flatMap { $0.split(whereSeparator:{ $0.isWhitespace }) }.compactMap {
+            guard let link = try? Self.address(String($0),wsd:true),
+                  link.url.host?.lowercased() == host.lowercased(), seen.insert(link.id).inserted else { return nil }
+            return link
+        }
+    }
+    func resolveWSD() async throws -> ScanProfile {
         // Ask this printer only for its WS-Discovery metadata address.
         let host = url.host!
         let discovery = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
@@ -133,16 +141,18 @@ struct ScanLink:Identifiable,Equatable {
         try Task.checkCancellation()
         var endpoint = self
         if let packet, let desc = try? ScanXML(packet),
-           let address = desc.values("XAddrs").first?.split(separator:" ").first,
-           let candidate = try? Self.address(String(address),wsd:true),candidate.url.host == host { endpoint = candidate }
+           let candidate = Self.localEndpoints(desc.values("XAddrs"),host:host).first { endpoint = candidate }
         let body = endpoint.envelope("http://schemas.xmlsoap.org/ws/2004/09/transfer/Get","")
         let (data,_) = try await Self.send(endpoint.request(endpoint.url,body:body))
         let xml = try ScanXML(data)
-        let addresses = xml.values("Hosted/EndpointReference/Address")
-        for address in addresses.sorted(by:{ $0.lowercased().contains("scan") && !$1.lowercased().contains("scan") }) {
-            if let link = try? Self.address(address,wsd:true),link.url.host == host, (try? await link.inspect()) != nil { return link }
+        let links = Self.localEndpoints(xml.values("Hosted/EndpointReference/Address"),host:host)
+        let ordered = links.filter { $0.id.lowercased().contains("scan") } + links.filter { !$0.id.lowercased().contains("scan") }
+        for link in ordered.prefix(6) where link != endpoint {
+            try Task.checkCancellation()
+            if let profile = try? await link.inspect() { return profile }
         }
-        return endpoint
+        try Task.checkCancellation()
+        return try await endpoint.inspect()
     }
 }
 

@@ -463,6 +463,14 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             let queue = Printer(id:"Office",options:["device-uri":"ipp://192.168.1.10/ipp/print"],standard:false)
             let probes = ScanSource.sources([queue,queue,wireless],[:],saved:"",method:"Auto")
             precondition(probes.count == 1)
+            let customWSD = "http://192.168.1.10:8000/ScanService"
+            let savedSources = ScanSource.sources([queue],["Office":"http://192.168.1.10/eSCL"],saved:customWSD,method:"WSD")
+            precondition(savedSources.count == 1 && savedSources.first?.address == customWSD)
+            let endpoints = ScanLink.localEndpoints(["http://192.168.1.11/other\n"+customWSD,customWSD],host:"192.168.1.10")
+            precondition(endpoints.count == 1 && endpoints.first?.id == customWSD)
+            precondition(CropView.cropBounds(CGRect(x:0,y:0,width:1,height:1)) == nil)
+            let inset = CropView.cropBounds(CGRect(x:0,y:0.6,width:0.5,height:0.4))
+            precondition(inset?.minX == 0 && inset?.minY == 0 && inset!.width > 0.5)
             let catalog = ScannerList()
             let direct = DirectScanner()
             model.queues = [queue]

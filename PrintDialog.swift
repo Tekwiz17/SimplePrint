@@ -218,7 +218,7 @@ struct Destination: View {
         }.task {
             while !Task.isCancelled {
                 reload()
-                try? await Task.sleep(nanoseconds:5_000_000_000)
+                try? await Task.sleep(nanoseconds:devices.first(where:{$0.id == name})?.offline == true ? 2_000_000_000 : 5_000_000_000)
             }
         }
     }
@@ -718,18 +718,18 @@ struct Job: View {
             }
             if rendered != nil { try? await Task.sleep(nanoseconds:80_000_000) }
             guard !Task.isCancelled else { return }
-            let task = Task.detached(priority:.userInitiated) { () -> (Data?,[Int]) in
-                guard let doc = PDFDocument(data:input) else { return (nil,[]) }
-                if plan.unchanged(doc) { return (input,[]) }
+            let task = Task.detached(priority:.userInitiated) { () -> (Data?,[Int],Bool) in
+                guard let doc = PDFDocument(data:input) else { return (nil,[],false) }
+                if plan.unchanged(doc) { return (input,[],true) }
                 var pages = [Int]()
                 let pdf = plan.render(doc) { pages.append($0) }
-                return (pdf,pages)
+                return (pdf,pages,false)
             }
-            let (data,marks) = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
+            let (data,marks,reuse) = await withTaskCancellationHandler(operation:{ await task.value }, onCancel:{ task.cancel() })
             guard !Task.isCancelled else { return }
             cropped = marks
             output = data
-            result = data.flatMap { PDFDocument(data:$0) }
+            result = reuse ? source : data.flatMap { PDFDocument(data:$0) }
             rendered = plan
         }
     }

@@ -17,16 +17,27 @@ struct CropView:View {
         Task {
             let result = await Task.detached(priority:.userInitiated) { () -> CGRect? in
                 let request = VNDetectDocumentSegmentationRequest()
-                try? VNImageRequestHandler(cgImage:cg,options:[:]).perform([request])
-                guard let observation = request.results?.first else { return nil }
-                let box = observation.boundingBox
-                guard box.width > 0.08 && box.height > 0.08 else { return nil }
-                return CGRect(x:box.minX,y:1-box.maxY,width:box.width,height:box.height)
-                    .insetBy(dx:-0.006,dy:-0.006).intersection(CGRect(x:0,y:0,width:1,height:1))
+                let handler = VNImageRequestHandler(cgImage:cg,options:[:])
+                try? handler.perform([request])
+                if let box = request.results?.first?.boundingBox, let crop = Self.cropBounds(box) { return crop }
+                let rectangles = VNDetectRectanglesRequest()
+                rectangles.minimumConfidence = 0.65
+                rectangles.minimumAspectRatio = 0.25
+                rectangles.maximumObservations = 6
+                rectangles.minimumSize = 0.2
+                try? handler.perform([rectangles])
+                return rectangles.results?.compactMap { Self.cropBounds($0.boundingBox) }
+                    .max { $0.width*$0.height < $1.width*$1.height }
             }.value
             finding = false
             if let result { frame = result } else { missed = true }
         }
+    }
+    nonisolated static func cropBounds(_ box:CGRect) -> CGRect? {
+        guard box.width > 0.08, box.height > 0.08 else { return nil }
+        let crop = CGRect(x:box.minX,y:1-box.maxY,width:box.width,height:box.height)
+            .insetBy(dx:-0.006,dy:-0.006).intersection(CGRect(x:0,y:0,width:1,height:1))
+        return crop.isEmpty || (crop.width >= 0.999 && crop.height >= 0.999) ? nil : crop
     }
     static func convert(_ r:CGRect,_ b:CGRect,_ rotation:Int) -> CGRect {
         let n:CGRect
@@ -93,8 +104,8 @@ struct CropView:View {
             HStack {
                 Text(missed ? "No edges found. Adjust manually." : "Drag the handles to resize.").foregroundStyle(.secondary)
                 Spacer()
-                Button(finding ? "Finding…" : "Find Edges",action:detect).disabled(finding)
-                Button("Reset") { frame = CGRect(x:0,y:0,width:1,height:1) }
+                Button(finding ? "Finding…" : "Find Edges",action:detect).disabled(finding || image == nil)
+                Button("Reset") { missed = false; frame = CGRect(x:0,y:0,width:1,height:1) }
                 Button("Apply Crop") {
                     let page = item.output()
                     commit(Self.convert(frame,page.bounds(for:.cropBox),page.rotation))

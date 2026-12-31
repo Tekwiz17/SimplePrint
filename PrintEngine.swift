@@ -70,10 +70,15 @@ struct Format: Equatable {
     var skipped = Set<Int>()
     var economy = false
     func unchanged(_ doc:PDFDocument) -> Bool {
-        guard self == Format() else { return false }
+        var plain = Format()
+        plain.paper = paper
+        plain.landscape = landscape
+        guard self == plain, let stock = PaperStock.find(paper), stock.fits(margins,landscape:landscape) else { return false }
+        let size = stock.size
+        let target = CGRect(origin:.zero,size:landscape ? CGSize(width:size.height,height:size.width) : size)
         for i in 0..<doc.pageCount {
             guard !Task.isCancelled, let page = doc.page(at:i), page.rotation == 0,
-                  page.bounds(for:.cropBox) == CGRect(x:0,y:0,width:612,height:792),
+                  page.bounds(for:.cropBox) == target,
                   page.bounds(for:.mediaBox) == page.bounds(for:.cropBox) else { return false }
         }
         return true

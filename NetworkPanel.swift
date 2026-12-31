@@ -179,7 +179,11 @@ final class ScanResolver:NSObject,NetServiceDelegate {
                     if isWSD && endpoint.url.path.lowercased().contains("/escl"), let host = endpoint.url.host { endpoint = try ScanLink.address(host,wsd:true) }
                     if isWSD && endpoint.url.path == "/" {
                         message = "Looking for WSD scanning…"
-                        if let resolved = try? await endpoint.resolveWSD() { endpoint = resolved }
+                        if let resolved = try? await endpoint.resolveWSD() {
+                            try Task.checkCancellation()
+                            select(resolved,name:title.isEmpty ? (endpoint.url.host ?? input) : title)
+                            return
+                        }
                     }
                     try Task.checkCancellation()
                     let p = try await endpoint.inspect()

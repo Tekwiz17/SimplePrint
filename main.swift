@@ -311,6 +311,14 @@ if CommandLine.arguments.contains("--test") {
     checkTest(looksBlank(testDoc.page(at:0)!))
     checkTest(!looksBlank(testDoc.page(at:1)!))
     checkTest(Format().unchanged(testDoc) && !plan.unchanged(testDoc))
+    var wide = Format()
+    wide.landscape = true
+    let wideDoc = PDFDocument(data:wide.render(testDoc)!)!
+    checkTest(wide.unchanged(wideDoc) && !wide.unchanged(testDoc))
+    wide.scale = 90
+    checkTest(!wide.unchanged(wideDoc))
+    let gaps = Printer(id:"test",options:["marker-names":"K, C, M","marker-levels":" , 0, 83","printer-state-reasons":"toner-empty-error"],standard:false)
+    checkTest(gaps.supplies == "C 0% · M 83%" && gaps.status == "Replace ink or toner")
     let light = PDFDocument(data:plan.render(testDoc)!)!
     checkTest(light.pageCount == 1 && !looksBlank(light.page(at:0)!))
     checkTest(Printer(id:"ink",options:["marker-names":"Black","marker-levels":"42"],standard:false).supplies == "Black 42%")

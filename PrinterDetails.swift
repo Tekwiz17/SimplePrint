@@ -10,7 +10,7 @@ struct Supply:Identifiable {
 extension Printer {
     var offline:Bool { status == "Offline" }
     var levels:[Supply] {
-        let names = options["marker-names"]?.components(separatedBy:",") ?? []
+        let names = options["marker-names"]?.components(separatedBy:",").map { $0.trimmingCharacters(in:.whitespacesAndNewlines) } ?? []
         let amounts = options["marker-levels"]?.components(separatedBy:",") ?? []
         let colors = options["marker-colors"]?.components(separatedBy:",") ?? []
         return (0..<max(names.count,amounts.count)).map { n in
@@ -109,12 +109,18 @@ struct SupplyView:View {
                     VStack(spacing:4) {
                         ZStack(alignment:.bottom) {
                             RoundedRectangle(cornerRadius:7).fill(.quaternary)
-                            Rectangle().fill(item.color).frame(height:54*CGFloat(item.value ?? 0)/100)
+                            if let level = item.value {
+                                Rectangle().fill(item.color).frame(height:54*CGFloat(level)/100)
+                            } else {
+                                Image(systemName:"questionmark").foregroundStyle(.secondary).frame(height:54)
+                            }
                         }.frame(width:30,height:54).clipShape(RoundedRectangle(cornerRadius:7))
                             .overlay(RoundedRectangle(cornerRadius:7).stroke(.secondary.opacity(0.35)))
                         Text(item.value.map { "\($0)%" } ?? "—").monospacedDigit().fontWeight(.medium)
                         Text(item.label).font(.caption).lineLimit(2).help(item.label)
-                    }.accessibilityElement(children:.combine)
+                    }.accessibilityElement(children:.ignore)
+                        .accessibilityLabel(Text(item.label))
+                        .accessibilityValue(Text(item.value.map { "\($0)%" } ?? "Level unavailable"))
                 }
             }.opacity(p.offline ? 0.5 : 1)
             if !p.offline && p.low { Label("Low ink or toner",systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }

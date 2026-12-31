@@ -127,6 +127,12 @@ After setup you can quit SimplePrint and launch SimpleScan from Finder (Go → G
 
 Scan once, check the preview, then choose Add Page. Crop changes the PDF crop box and does not redact underlying content. Retake Page returns to scan setup. Discard removes the preview but leaves the original in Pictures/SimpleScan. Add PDF or Image is available only in Review. Direct mode requests one image at a time, preferring a flatbed. Auto Rotate estimates text orientation locally. Hardware support varies. Check the saved PDF before removing originals.
 
+### Reconnecting and cropping
+
+Auto-connect remembers the last working AirScan or WSD address, including custom ports. If the scanner is waking up, SimpleScan tries that address up to three more times. Use Refresh if you have changed the network. Scans are never resubmitted automatically.
+
+Find Edges tries document detection first, then looks for a rectangular outline. Check the handles before applying a crop, especially for pages with photos or borders.
+
 ## Troubleshooting
 
 ### How the receiver starts
@@ -150,7 +156,7 @@ For direct installations, choose Settings → Updates → Check Now. Install & R
 
 ## Startup timing
 
-SimplePrint prepares a spare window in memory and reuses incoming PDFs for unchanged portrait Letter jobs. Search Console for “SimplePrint connection to panel” to see the interval from the local connection to showing the window. This excludes time in the originating app and CUPS before the connection, and the remaining preview work.
+SimplePrint prepares a spare window in memory and reuses incoming PDFs for unchanged jobs whose unrotated pages exactly match the selected paper dimensions and orientation. Search Console for “SimplePrint connection to panel” to see the interval from the local connection to showing the window. This excludes time in the originating app and CUPS before the connection, and the remaining preview work.
 
 ## Build
 

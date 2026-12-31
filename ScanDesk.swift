@@ -14,7 +14,7 @@ struct ScanDesk:View {
     @Environment(\.colorScheme) private var scheme
     private var testing:Bool { CommandLine.arguments.contains("--window-test") }
     private var connected:Bool { direct.connected || model.device != nil }
-    private struct ProbeKey:Hashable { let sources:[ScanSource]; let revision:Int; let connected:Bool }
+    private struct ProbeKey:Hashable { let sources:[ScanSource]; let revision:Int; let connected:Bool; let retrySaved:Bool }
     private var checking:Bool { model.looking || direct.searching || catalog.probing }
     private var choices:[ScannerChoice] { catalog.choices(model,direct) }
     private var sources:[ScanSource] {
@@ -94,9 +94,19 @@ struct ScanDesk:View {
             started = true
             if !direct.searching { direct.discover() }
         }
-        .task(id:ProbeKey(sources:sources,revision:catalog.revision,connected:connected)) {
+        .task(id:ProbeKey(sources:sources,revision:catalog.revision,connected:connected,retrySaved:automatic && !paused && !manual)) {
             guard !testing, !connected else { return }
-            await catalog.probe(sources)
+            let candidates = sources
+            await catalog.probe(candidates)
+            // Retry only the last scanner as it wakes. Never retry a capture.
+            guard automatic, !paused, !manual, !saved.isEmpty,
+                  let last = candidates.first(where:{ $0.address == saved }) else { return }
+            for delay in [2,5,10] {
+                guard !Task.isCancelled, catalog.verified[last] == nil else { return }
+                do { try await Task.sleep(nanoseconds:UInt64(delay)*1_000_000_000) } catch { return }
+                guard !Task.isCancelled, !connected, !direct.busy else { return }
+                await catalog.probe(candidates.filter { $0 == last || catalog.verified[$0] != nil })
+            }
         }
         .task(id:autoID) {
             guard !testing,automatic,!connected,!paused,!manual,!direct.busy else { return }

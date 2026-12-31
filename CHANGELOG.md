@@ -1,5 +1,5 @@
-- Restore every page from an empty print preview without losing page order or rotations.
-- Hide duplicate connection labels on merged printers and give longer printer names more room.
-- Disable Even pages for single-page documents.
-- SimpleScan returns to review when you discard the last pending scan in an existing document.
-- SimpleScan shows remaining pages and rotation progress. Press Return to add the current page.
+- SimplePrint reuses matching PDFs for more paper sizes and landscape previews.
+- Offline printers refresh sooner. Missing supply readings keep their place and show a question mark.
+- SimpleScan remembers custom scanner addresses and retries a sleeping network scanner during Auto-connect.
+- WSD setup checks more advertised addresses and reuses the scanner details it finds.
+- Find Edges tries a second method when the first misses your page.

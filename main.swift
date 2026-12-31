@@ -673,7 +673,8 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
         }
         if !condition() { print("Preview test timed out"); exit(1) }
     }
-    for warm in [false,true] {
+    // Repeat after releasing standby to simulate the one-minute expiry.
+    for warm in [false,true,false] {
         if warm { app.warmPreview() }
         let spare = app.standby
         guard (spare != nil) == warm else { exit(1) }

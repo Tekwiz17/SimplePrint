@@ -15,7 +15,23 @@ def stage(args, folder, scan):
         out.write_text(src)
         args[args.index(file)] = str(out)
     if scan:
+        # Give every capture its own window, independent of SwiftUI scene restoration.
         patch('SimpleScan.swift',
+            ('@main struct SimpleScan:App {','''@main struct CaptureScan {
+    @MainActor static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.regular)
+        application.finishLaunching()
+        let window = NSWindow(contentViewController:NSHostingController(rootView:Workspace(model:Studio())))
+        window.title = "SimpleScan"
+        window.setContentSize(NSSize(width:1060,height:720))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        application.activate(ignoringOtherApps:true)
+        withExtendedLifetime(window) { application.run() }
+    }
+}
+struct SimpleScan:App {'''),
             ('direct.displayName = "Office scanner"', 'direct.displayName = "Studio Printer"'),
             ('StudioShots.save(window,"scan")','''if ["connect","methods"].contains(StudioShots.mode) {
                         StudioShots.save(window,StudioShots.mode)

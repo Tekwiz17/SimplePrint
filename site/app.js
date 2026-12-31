@@ -110,7 +110,10 @@ function walkthrough(){
   <a href="/SimplePrint.gif" download>Download GIF ↓</a></div>
   <p id="film-description">Follow a three-page PDF from Preview to SimplePrint. Change the color, adjust scale, skip a page and rotate another.</p>
   <video aria-label="SimplePrint walkthrough" aria-describedby="film-description" controls playsinline muted preload="none" width="1312" height="762" poster="/demo.webp" src="/demo.mp4"></video>
- </section>`
+ </section>
+ <details class="extraFilm"><summary>Remove a blank page · 32.60 s</summary>
+ <p>See how Skip blank pages turns a four-page travel guide into three printed pages in an earlier version.</p>
+ <video controls muted playsinline preload="none" width="930" height="428" poster="/blank.webp" src="/blank.mp4" aria-label="Remove a blank page from a travel guide"></video></details>`
 }
 function detail(){
  const chapters=tours[page]
@@ -161,7 +164,12 @@ async function releases(){
  }catch{}
 }
 $('main').innerHTML=page==='install'?install():page==='changelog'&&selected?intro(selected.name+' changelog','Changes included in the SimplePrint download.')+'<div id="entries"></div><a class="link" href="'+repo+'/releases">All releases on GitHub ↗</a>':app?detail():home()
-if(page==='simpleprint')mountTrials()
+if(page==='simpleprint'){
+ mountTrials()
+ document.querySelectorAll('details').forEach(el=>el.addEventListener('toggle',()=>{
+  if(!el.open)el.querySelector('video')?.pause()
+ }))
+}
 if(page==='changelog'&&selected)releases()
 if(selected && ['install','changelog'].includes(page)){
  const back=document.createElement('a')

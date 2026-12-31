@@ -127,3 +127,8 @@ body:has(.compare) .intro{padding-bottom:28px}
 .take p{font-size:14px;margin-top:8px}
 .clock{font-size:17px;margin-bottom:6px}
 }
+
+.extraFilm{margin:26px auto;max-width:930px}
+.extraFilm summary{cursor:pointer;color:#1252b2}
+.extraFilm video{display:block;border-radius:12px;width:100%;height:auto}
+.extraFilm p{margin:12px 0}

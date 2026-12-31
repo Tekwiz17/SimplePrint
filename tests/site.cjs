@@ -55,6 +55,11 @@ const assert = require('node:assert/strict')
           assert(await film.evaluate(v=>v.paused && v.controls && !v.autoplay && v.preload==='none'))
           assert.equal(await page.locator('.film a').getAttribute('href'),'/SimplePrint.gif')
           if(width===1280) {
+            const play=page.locator('#pair button')
+            await play.click()
+            await page.waitForFunction(()=>[...document.querySelectorAll('#pair video')].every(v=>v.currentTime>0 && !v.paused),null,{timeout:10000})
+            await play.click()
+            assert(await page.locator('#pair video').evaluateAll(vs=>vs.every(v=>v.paused)))
             await film.evaluate(async v=>{await v.play();v.pause()})
             assert(await film.evaluate(v=>v.duration>54 && v.videoWidth===1312))
           }

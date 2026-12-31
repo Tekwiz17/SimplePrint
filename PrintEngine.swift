@@ -64,6 +64,27 @@ struct PageEdits:Equatable {
     }
 }
 
+func pageRanges(_ selection:[Int]) -> String {
+    var runs = [String]()
+    let ids = selection.sorted()
+    var i = 0
+    while i < ids.count {
+        let first = ids[i]+1
+        while i+1 < ids.count && ids[i+1] == ids[i]+1 { i += 1 }
+        let last = ids[i]+1
+        runs.append(first == last ? String(first) : "\(first)-\(last)")
+        i += 1
+    }
+    return runs.joined(separator:", ")
+}
+
+func scalePercent(_ text:String) -> Double? {
+    var raw = text.trimmingCharacters(in:.whitespaces)
+    if raw.last == "%" { raw.removeLast() }
+    guard let n = Int(raw.trimmingCharacters(in:.whitespaces)), (10...200).contains(n) else { return nil }
+    return Double(n)
+}
+
 struct Format: Equatable {
     var margins = SheetInsets()
     var edits = PageEdits()
@@ -98,7 +119,7 @@ struct Format: Equatable {
     var reverse = false
     func selection(_ doc:PDFDocument) -> [Int] {
         var ids = (custom || parity == 3) ? pages(range,doc.pageCount) : Array(0..<doc.pageCount)
-        if ids.isEmpty { return [] }
+        if ids.isEmpty && !range.isEmpty { return [] }
         if parity == 1 || parity == 2 { ids = ids.filter { $0 % 2 == parity - 1 } }
         if !edits.overrides.isEmpty || !edits.order.isEmpty || !skipped.isEmpty {
             let eligible = Set(ids).subtracting(skipped)

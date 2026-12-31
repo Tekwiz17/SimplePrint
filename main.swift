@@ -215,12 +215,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func beginJob() -> NSWindow {
         let w = standby ?? prepareJob()
         standby = nil
+        w.isExcludedFromWindowsMenu = false
+        w.collectionBehavior.remove(.ignoresCycle)
         present(w)
         return w
     }
     func warmPreview() {
         guard standby == nil, UserDefaults.standard.object(forKey:"instantPreview") as? Bool != false else { return }
         let spare = prepareJob()
+        spare.isExcludedFromWindowsMenu = true
+        spare.collectionBehavior.insert(.ignoresCycle)
         standby = spare
         DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self,weak spare] in
             guard let self, let spare, self.standby === spare else { return }
@@ -315,6 +319,10 @@ if CommandLine.arguments.contains("--test") {
     checkTest(lan.name == "Office Printer (WIRELESS)" && lan.connection == "Network" && lan.status == "Low ink or toner")
     checkTest(Printer(id:"alias",options:["device-uri":uri],standard:false).virtual)
     checkTest(Printer(id:"simpleprint",options:[:],standard:false).virtual)
+    checkTest(pageRanges([5,0,1,3,4]) == "1-2, 4-6")
+    checkTest(pageRanges([]).isEmpty && pageRanges([2]) == "3")
+    checkTest(scalePercent("85%") == 85 && scalePercent(" 200 ") == 200)
+    checkTest(scalePercent("9") == nil && scalePercent("201%") == nil && scalePercent("85%%") == nil)
     checkTest(pages("1-3, 2,5",5) == [0,1,2,4])
     for bad in ["0","1-6","2-1","1,","x"] { checkTest(pages(bad,5).isEmpty) }
     let doc = PDFDocument()
@@ -620,4 +628,3 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
 }
 application.delegate = app
 application.run()
-

@@ -289,7 +289,7 @@ final class Studio: NSObject, ObservableObject, ICDeviceBrowserDelegate, IKScann
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Scan.pdf"
-        let search = NSButton(checkboxWithTitle:"Make text searchable on this Mac",target:nil,action:nil)
+        let search = NSButton(checkboxWithTitle:"Make PDF searchable (on-device)",target:nil,action:nil)
         search.state = UserDefaults.standard.bool(forKey:"scanOCR") ? .on : .off
         search.sizeToFit()
         panel.accessoryView = search
@@ -371,10 +371,10 @@ struct Workspace: View {
                 if !model.pages.isEmpty && model.pending.isEmpty {
                 Picker("View",selection:$model.scanning) {
                     Text("Scan").tag(true)
-                    Text("Review").tag(false)
+                    Text("Review (\(model.pages.count))").tag(false)
                 }.pickerStyle(.segmented).fixedSize().disabled(direct.busy)
                 }
-                Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Show originals in Finder")
+                Button("Show Originals",systemImage:"folder") { NSWorkspace.shared.open(model.folder) }.help("Open the folder containing your original scans")
             }
         }.frame(minWidth:940,minHeight:620).background(Color(nsColor:.windowBackgroundColor))
         .onAppear {
@@ -551,4 +551,3 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         Window("SimpleScan",id:"scan") { Workspace(model:delegate.studio) }
     }
 }
-

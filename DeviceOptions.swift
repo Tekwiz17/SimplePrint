@@ -309,7 +309,7 @@ struct DeviceControls:View {
                 if item.title == "Driver quality" || item.title == "Resolution" { quality = 0 }
             }
         })) {
-            Text(item.standard.map { "Default · "+DeviceOption.display($0) } ?? "Printer default").tag("")
+            Text(item.standard.flatMap { Int($0) == nil ? $0 : nil }.map { "Default · "+DeviceOption.display($0) } ?? "Printer default").tag("")
             ForEach(item.values,id:\.self) { value in Text(DeviceOption.display(value)).tag(value) }
         }
     }
@@ -317,11 +317,13 @@ struct DeviceControls:View {
         let extra = options.filter { !["Paper source","Paper size"].contains($0.title) }
         VStack(alignment:.leading,spacing:12) {
             PaperPicker(paper:$paper,options:options,landscape:landscape,queue:queue)
-            if let tray = options.first(where:{$0.title == "Paper source"}) {
+            let source = options.first(where:{$0.title == "Paper source"})
+            if let tray = source, tray.values.count > 1 {
                 picker(tray,"Paper tray")
             } else {
-                LabeledContent("Paper tray",value:pending ? "Checking…" : "Printer default")
-                    .foregroundStyle(.secondary).help("This driver hasn’t reported selectable input trays.")
+                let label = source?.values.first.map(DeviceOption.display) ?? (pending ? "Checking…" : "Printer default")
+                Picker("Paper tray",selection:.constant(label)) { Text(label).tag(label) }
+                    .disabled(pending).help(source == nil ? "The driver chooses the paper tray." : "Only one tray is available.")
             }
             HStack {
                 Text("Driver options").font(.subheadline.weight(.medium))

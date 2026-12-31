@@ -123,7 +123,10 @@ struct PresetSettings:View {
         Section {
             Toggle("Remember settings per printer",isOn:$remember).toggleStyle(.switch)
             ForEach(printers) { p in
-                Picker(p.name,selection:Binding<String>(get:{library.data.defaults[p.id]?.uuidString ?? ""},set:{library.data.defaults[p.id] = UUID(uuidString:$0)})) {
+                let duplicates = printers.filter { $0.name == p.name }
+                let unique = !p.connection.isEmpty && duplicates.filter { $0.connection == p.connection }.count == 1
+                let label = duplicates.count == 1 ? p.name : p.name + " — " + (unique ? p.connection : p.id)
+                Picker(label,selection:Binding<String>(get:{library.data.defaults[p.id]?.uuidString ?? ""},set:{library.data.defaults[p.id] = UUID(uuidString:$0)})) {
                     Text(remember ? "Last used or General" : "General").tag("")
                     ForEach(library.data.entries) { item in Text(item.name).tag(item.id.uuidString) }
                 }

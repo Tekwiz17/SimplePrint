@@ -404,7 +404,9 @@ struct Job: View {
                         VStack(spacing:3) {
                             PageTile(doc:source,index:id,selected:included.contains(id),blank:format.skipped.contains(id),angle:format.edits.turns[id] ?? 0) {
                             remember()
-                            format.edits.overrides[id] = !included.contains(id)
+                            if format.edits.overrides.removeValue(forKey:id) == nil {
+                                format.edits.overrides[id] = !included.contains(id)
+                            }
                         }
                             HStack(spacing:10) {
                                 Button { turn(id,by:-90) } label: { Image(systemName:"rotate.left").frame(width:22,height:21) }.help("Rotate page \(id+1) left")
@@ -475,7 +477,7 @@ struct Job: View {
                     Text("Content may be clipped on " + (cropped.count == 1 ? "page " : "pages ") + cropped.prefix(4).map(String.init).joined(separator:", ") + (cropped.count > 4 ? "…" : ""))
                         .font(.callout)
                     Spacer()
-                    Button("Fit") { format.scale = 100 }
+                    Button("Fit") { scaleDraft = nil; format.scale = 100 }
                 }.padding(10).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12))
             }
             if editingPages { strip.disabled(scanning) }
@@ -518,6 +520,7 @@ struct Job: View {
     private var style:PrintStyle { PrintStyle(format,duplex:twoSided,edge:flip,quality:quality) }
     private func apply(_ preset:PrintStyle) {
         guard preset.valid else { return }
+        scaleDraft = nil
         format = preset.applying(to:format)
         twoSided = preset.duplex
         flip = FlipEdge(rawValue:preset.edge) ?? .automatic
@@ -537,7 +540,7 @@ struct Job: View {
                         Button("Print with "+item.name) { submit(quick:item.style) }
                             .disabled(exportOnly(item.style.paper))
                     }
-                }.disabled(!ready || scanning || copies == 0 || result == nil || rendered != layout)
+                }.disabled(!ready || scanning || copies == 0 || result == nil || invalidScale || rendered != layout)
             }
             Divider()
             Button("Save Current Settings…") { draft = ""; warning = ""; saving = true }
@@ -611,26 +614,7 @@ struct Job: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:10) {
                         Destination(name:$name,discovery:discovery,selection:{ selected = $0 })
-                        Picker("Pages",selection:$format.parity) {
-                            Text("All (\(source.pageCount))").tag(0)
-                            Text("Odd pages").tag(1)
-                            Text("Even pages").tag(2).disabled(source.pageCount < 2)
-                            Text("Custom").tag(3)
-                        }
-                        .onChange(of:format.parity) { _,_ in
-                            format.edits.overrides.removeAll()
-                            history = EditHistory<PageEdits>()
-                        }
-                        if format.parity == 3 {
-                            TextField("1-3, 5",text:$format.range).accessibilityLabel("Page range")
-                            .onChange(of:format.range) { _,_ in
-                                format.edits.overrides.removeAll()
-                                history = EditHistory<PageEdits>()
-                            }
-                            if !format.range.isEmpty && pages(format.range,source.pageCount).isEmpty {
-                                Text("Use page numbers from 1 to \(source.pageCount), in ascending ranges.").font(.caption).foregroundStyle(.red)
-                            }
-                        }
+                        pagePicker
                         HStack {
                             Text("Copies")
                             Spacer()
@@ -672,7 +656,8 @@ struct Job: View {
                     }.padding(4)
                 }
                 Divider()
-                if pdfOnly && error.isEmpty {
+                if invalidScale { Text("Enter 10–200% in Advanced or choose Fit.").font(.callout).foregroundStyle(.red) }
+                else if pdfOnly && error.isEmpty {
                     Text("This size is available for PDF export. Choose a listed size in Advanced to print.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else if !error.isEmpty { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
                 HStack {
@@ -691,11 +676,11 @@ struct Job: View {
                     Button(action:exportPDF) { Image(systemName:"square.and.arrow.up").frame(width:24,height:28) }
                         .buttonStyle(.plain).help("Save PDF (⌘S)").accessibilityLabel("Save PDF")
                         .keyboardShortcut("s",modifiers:.command)
-                        .disabled(scanning || rendered != layout || output == nil)
+                        .disabled(scanning || invalidScale || rendered != layout || output == nil)
                     Button("Cancel",action:close).keyboardShortcut(.cancelAction)
                     Button(busy ? (exporting ? "Saving…" : "Sending…") : "Print",action:{ submit() })
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(scanning || !ready || pdfOnly || copies == 0 || rendered != layout || result == nil)
+                        .disabled(scanning || !ready || pdfOnly || copies == 0 || invalidScale || rendered != layout || result == nil)
                         .overlay { if selected?.offline == true { Color.clear.contentShape(Rectangle()).help("Printer is offline") } }
                         .help(selected?.offline == true ? "Printer is offline" : "Print")
                 }.controlSize(.regular)
@@ -743,6 +728,40 @@ struct Job: View {
             rendered = plan
         }
     }
+    // Keep the original filter intact so Undo also restores Odd/Even and blank-page exceptions.
+    private var pagePicker:some View {
+        let manual = !format.edits.overrides.isEmpty
+        let ids = manual ? format.selection(source) : []
+        let mode = manual ? (ids.count == source.pageCount ? 0 : 3) : format.parity
+        let range = manual ? pageRanges(ids) : format.range
+        return VStack(alignment:.leading,spacing:6) {
+            Picker("Pages",selection:Binding(get:{ mode },set:{ value in
+                if value == 3 { format.range = range }
+                format.custom = false
+                format.parity = value
+                format.edits.overrides.removeAll()
+                history = EditHistory<PageEdits>()
+            })) {
+                Text("All (\(source.pageCount))").tag(0)
+                Text("Odd pages").tag(1)
+                Text("Even pages").tag(2).disabled(source.pageCount < 2)
+                Text("Custom").tag(3)
+            }
+            if mode == 3 {
+                TextField("1-3, 5",text:Binding(get:{ range },set:{ value in
+                    format.parity = 3
+                    format.range = value
+                    format.edits.overrides.removeAll()
+                    history = EditHistory<PageEdits>()
+                })).accessibilityLabel("Page range")
+                if !range.isEmpty && pages(range,source.pageCount).isEmpty {
+                    Text("Use page numbers from 1 to \(source.pageCount), in ascending ranges.").font(.caption).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+    @State private var scaleDraft:String?
+    private var invalidScale:Bool { scaleDraft.map { scalePercent($0) == nil } ?? false }
     private var advanced:some View {
         VStack(alignment:.leading,spacing:12) {
             if twoSided && !simplexOnly {
@@ -765,9 +784,13 @@ struct Job: View {
             }
             HStack {
                 Text("Scale")
-                Slider(value:$format.scale,in:10...200,step:1).accessibilityLabel("Scale")
-                Text("\(Int(format.scale))%").monospacedDigit()
-                Button("Fit") { format.scale = 100 }
+                Slider(value:Binding(get:{ format.scale },set:{ scaleDraft = nil; format.scale = $0 }),in:10...200,step:1).accessibilityLabel("Scale")
+                TextField("100%",text:Binding(get:{ scaleDraft ?? "\(Int(format.scale))%" },set:{ text in
+                    scaleDraft = text
+                    if let value = scalePercent(text) { format.scale = value }
+                })).frame(width:56).monospacedDigit().multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Scale percentage").onSubmit { if !invalidScale { scaleDraft = nil } }
+                Button("Fit") { scaleDraft = nil; format.scale = 100 }
             }
 
             Picker("Quality",selection:$quality) {
@@ -851,5 +874,3 @@ struct Job: View {
         }
     }
 }
-
-

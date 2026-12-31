@@ -29,7 +29,7 @@ Click **ⓘ** beside Destination to see the queue, connection, model, status and
 
 #### Edit pages
 
-Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Drag it onto another thumbnail to move it to that position. The arrow buttons undo and redo up to 30 recent edits. Reset clears manual changes and can itself be undone. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
+Click **Edit pages** to open the thumbnail strip. Click a thumbnail to include or exclude that original page. Pages shows the included numbers under Custom. The numbers refer to the original document even after dragging. In Advanced, type a scale from 10% to 200% or choose Fit to reset it. A single paper tray appears on its own in the menu. Printer default means the driver chooses. Drag it onto another thumbnail to move it to that position. The arrow buttons undo and redo up to 30 recent edits. Reset clears manual changes and can itself be undone. Choosing a different Pages mode clears manual overrides. Reverse page order applies after these edits.
 
 **Skip blank pages** scans locally when enabled. The scan keeps pages with text, annotations or visible marks. Check the thumbnails before printing, especially for faint scans and intentional blank backs. Click a skipped page to restore it.
 
@@ -177,4 +177,3 @@ Copyright © 2026 Tekwiz17. SimplePrint is distributed under the [GNU Affero Gen
 ## Scanner dependencies
 
 The separate scanimage executable uses SANE backends 1.4.0 and libjpeg-turbo 3.2.2. The build downloads checksum-pinned sources and builds both architectures locally on GitHub Actions. No Homebrew installation is required on the user's Mac. Corresponding upstream source archives are included in ScannerSources.zip on the release page, with build instructions in scanner-build.sh. See SimpleScan.app/Contents/Resources/ScannerLicenses for third-party notices. This software is based in part on the work of the Independent JPEG Group.
-

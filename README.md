@@ -4,7 +4,7 @@ Remove blank pages, reorder a PDF and see exactly how many sheets you’ll use b
 
 ![Select and rotate pages in SimplePrint’s print preview](site/SimplePrint.gif)
 
-[Watch the full demo](https://simplesuite-apps.vercel.app/simpleprint#film-title) · [Compare print settings with macOS](https://simplesuite-apps.vercel.app/simpleprint#pair)
+[Watch the full demo](https://simplesuite-apps.vercel.app/simpleprint#film-title) · [Compare print settings with macOS](https://simplesuite-apps.vercel.app/simpleprint#comparison)
 
 **SimpleScan** is included. Scan, crop and combine pages into a searchable PDF on your Mac. With a compatible scanner, you can skip opening HP Smart or a Canon scanning utility.
 

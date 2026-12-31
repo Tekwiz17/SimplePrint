@@ -45,8 +45,9 @@ const assert = require('node:assert/strict')
           }
         }
         if(path==='simpleprint') {
-          for(const key of ['gray','earlier','duplex']) {
-            await page.locator('.choices button').nth({gray:1,earlier:2,duplex:0}[key]).click()
+          assert.equal(await page.locator('#comparison .choices button').count(),2)
+          for(const key of ['gray','duplex']) {
+            await page.locator('.choices button').nth({gray:1,duplex:0}[key]).click()
             assert.equal(await page.locator('#pair video').count(),2)
             assert.equal(await page.locator('#pair video').first().getAttribute('src'),'/'+key+'-mac.mp4')
             assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))

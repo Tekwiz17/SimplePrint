@@ -57,16 +57,14 @@ const tours={
 const trials=[
  ['Two-sided','duplex','12.30','5.02','Off → Long-edge binding','One-sided → Two-sided','The driver asks how to flip the sheet. SimplePrint uses the long edge for portrait pages.'],
  ['Black & white','gray','10.79','5.81','Grayscale on','Color → Black & white','In macOS, Grayscale is inside Print Settings. SimplePrint puts it beside the preview.'],
- ['Earlier test','earlier','15.86','10.30','Grayscale on','Color → Black & white','An earlier run of the same color change, before the faster print handoff.']
 ]
 function compare(){
  if(scan)return ''
- return `<section class="compare" aria-label="Compare print settings">
+ return `<section class="compare" id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">Comparison</h2>
  <div class="choices">${trials.map(([label],i)=>`<button aria-pressed="${!i}" data-test="${i}">${label}</button>`).join('')}</div>
  <div id="pair"></div>
  <p class="fine">Total recording times at normal speed, including clicks and pauses. Clips end at different points in setup. They don’t measure time to paper.</p>
- <details><summary>See the old handoff · 8.34 s</summary><p>Watch the wait between clicking Print and seeing the preview in an earlier build.</p>
- <video controls muted playsinline preload="none" poster="/before.webp" src="/before.mp4" aria-label="Earlier SimplePrint handoff"></video></details></section>`
+ </section>`
 }
 function mountTrials(){
  const box=$('#pair')

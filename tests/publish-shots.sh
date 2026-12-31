@@ -9,7 +9,7 @@ git fetch --no-tags origin main
 git diff --exit-code "$GITHUB_SHA" FETCH_HEAD -- . ':!Casks/simpleprint.rb' ':!*.md' ':!.github/workflows/*' > /dev/null
 dest="$RUNNER_TEMP/screens"
 git worktree add --detach "$dest" FETCH_HEAD
-for shot in destination print scan preview review; do
+for shot in $(PYTHONPATH=tests "$RUNNER_TEMP/shot-tools/bin/python" -c 'from screenshots import names; print(*names)'); do
   cp "site/$shot.webp" "$dest/site/$shot.webp"
   git -C "$dest" add "site/$shot.webp"
 done

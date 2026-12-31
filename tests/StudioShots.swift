@@ -3,6 +3,7 @@ import AppKit
 import PDFKit
 
 enum StudioShots {
+    static let mode = CommandLine.arguments.dropLast().last ?? ""
     static func document() -> PDFDocument {
         let pdf = PDFDocument()
         for (i,title) in ["North Shore","Lake Erie","Oak Island"].enumerated() {

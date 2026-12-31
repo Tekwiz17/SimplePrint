@@ -19,6 +19,8 @@ jobs:
         run: |
           mkdir -p SimplePrint.app/Contents/{MacOS,Resources}
           cp Info.plist SimplePrint.app/Contents/
+          version=$(awk -F'"' '/^  version /{print $2}' Casks/simpleprint.rb)
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" SimplePrint.app/Contents/Info.plist
           cp Drivers.json SimplePrint.ppd SimplePrint.app/Contents/Resources/
           scan=SimplePrint.app/Contents/Helpers/SimpleScan.app/Contents
           mkdir -p "$scan/MacOS"

@@ -16,12 +16,7 @@ def stage(args, folder, scan):
         args[args.index(file)] = str(out)
     if scan:
         patch('SimpleScan.swift',
-            ('NSApp.appearance = NSAppearance(named:.aqua)', '''NSApp.appearance = NSAppearance(named:.aqua)
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
-                    if ["connect","methods"].contains(StudioShots.mode) { model.queues = [Printer(id:"Studio_Printer",options:["printer-info":"Studio Printer","device-uri":"usb://Studio","printer-make-and-model":"Epson ET-2850"],standard:true)] }
-                }'''),
-            ('direct.displayName = "Office scanner"', '''if ["connect","methods"].contains(StudioShots.mode) { return }
-                    direct.displayName = "Studio Printer"'''),
+            ('direct.displayName = "Office scanner"', 'direct.displayName = "Studio Printer"'),
             ('StudioShots.save(window,"scan")','''if ["connect","methods"].contains(StudioShots.mode) {
                         StudioShots.save(window,StudioShots.mode)
                         exit(0)
@@ -35,7 +30,15 @@ def stage(args, folder, scan):
                         StudioShots.save(window,"preview")'''),
             ('                #else\n                DispatchQueue.main.asyncAfter(deadline:.now()+1.2)', '                    }\n                #else\n                DispatchQueue.main.asyncAfter(deadline:.now()+1.2)'))
         patch('NetworkPanel.swift',('@State private var cropping = false','@State private var cropping = StudioShots.mode == "crop"'))
-        patch('ScanDesk.swift',('.sheet(isPresented:$manual) {','''.overlay {
+        patch('ScanDesk.swift',
+            ('direct.connected || model.device != nil','!["connect","methods"].contains(StudioShots.mode) && (direct.connected || model.device != nil)'),
+            ('{ catalog.choices(model,direct) }','''{
+        if let profile = direct.profile {
+            return [ScannerChoice(id:profile.link.id,title:direct.displayName,detail:"SimplePrint · AirScan",route:.direct(profile))]
+        }
+        return []
+    }'''),
+            ('.sheet(isPresented:$manual) {','''.overlay {
             if StudioShots.mode == "methods" {
                 ManualScanner(direct:direct,printer:nil,model:model,choose:choose)
                     .background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:18)
@@ -51,7 +54,7 @@ usbOptions["device-uri"] = "usb://Studio"
 let cable = Printer(id:"Studio_USB",options:usbOptions,standard:false)
 let sampleDevices = sceneName == "routes" ? [studio,cable] : [studio]
 UserDefaults.standard.register(defaults:["printer":studio.id,studio.pairKey(cable):true])
-if ["start","destination","routes","print","advanced","paper"].contains(sceneName) {
+if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     let document = StudioShots.document()
     let panel = app.beginJob()
     app.show(document,document.dataRepresentation()!,in:panel,discovery:Task { sampleDevices },times:PreviewTimes())
@@ -84,12 +87,6 @@ if ["start","destination","routes","print","advanced","paper"].contains(sceneNam
     patch('PrintDialog.swift',('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
         ('}.padding(4)\n                }\n                Divider()', '}.padding(4)\n                }.defaultScrollAnchor(sceneName == "advanced" ? .bottom : .top)\n                Divider()'),
         ('         .onChange(of:name,initial:true)', '''         .overlay {
-             if sceneName == "start" {
-                 VStack(alignment:.leading,spacing:10) {
-                     Text("Choose a printer").font(.headline)
-                     PrinterChoices(devices:sampleDevices,selected:name,defaults:false) { _ in }
-                 }.padding(18).frame(width:420).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:14)
-             }
              if sceneName == "paper" {
                  PaperPicker(paper:$format.paper).shotList.background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:14)
              }
@@ -101,7 +98,7 @@ if ["start","destination","routes","print","advanced","paper"].contains(sceneNam
     panel = paper.split('.popover(isPresented:$open) {',1)[1].rsplit('}',1)[0]
     patch('DeviceOptions.swift',('    var body:some View {','    var shotList:some View {'+panel+'    }\n    var body:some View {'))
 
-prints = 'start destination routes print paper advanced general presets add ink drivers driver-detail diagnostics updates about'.split()
+prints = 'destination routes print paper advanced general presets add ink drivers driver-detail diagnostics updates about'.split()
 scans = 'connect methods scan scanning preview crop review'.split()
 names = prints+scans
 
@@ -161,7 +158,16 @@ def run(folder):
         for mode in (['connect','methods','crop','scan'] if scan else prints):
             flags = ['--window-test'] if scan else (['--edit'] if mode=='print' else [])
             print("Starting",mode,flush=True)
-            subprocess.run([binary,*flags,mode,folder],check=True,timeout=18)
+            with subprocess.Popen([binary,*flags,mode,folder]) as proc:
+                try:
+                    code = proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    subprocess.run(['sample',str(proc.pid),'1','-file',str(folder/'stack.txt')])
+                    if (folder/'stack.txt').exists():
+                        print((folder/'stack.txt').read_text().split('Call graph:')[-1][:5000],flush=True)
+                    proc.kill()
+                    raise
+                if code: raise subprocess.CalledProcessError(code,proc.args)
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(capture,commands))

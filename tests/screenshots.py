@@ -82,7 +82,9 @@ if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     }
 } else {
     try? StyleLibrary.shared.data.insert("Double-sided notes",PrintStyle(Format(),duplex:true))
+    NSApp.applicationIconImage = NSImage(contentsOf:Bundle.main.url(forResource:"AppIcon",withExtension:"icns")!)
     app.settings()
+    app.prefs!.setContentSize(NSSize(width:940,height:704))
     DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
         StudioShots.save(app.prefs!,sceneName)
         exit(0)
@@ -173,6 +175,10 @@ def run(folder):
         bundle = folder/(app+'.app')
         shutil.copytree(original,bundle,symlinks=True)
         if not scan:
+            icon = bundle/'Contents/Resources/AppIcon.icns'
+            if not icon.exists():
+                subprocess.run(['swift',Path('Icon.swift').resolve()],cwd=folder,check=True)
+                subprocess.run(['iconutil','-c','icns',folder/'AppIcon.iconset','-o',icon],check=True)
             # The helper runs in its own signed staging bundle.
             shutil.rmtree(bundle/"Contents/Helpers/SimpleScan.app")
         binary = bundle/'Contents/MacOS'/app

@@ -17,7 +17,9 @@ def stage(args, folder, scan):
     if scan:
         patch('SimpleScan.swift',
             ('NSApp.appearance = NSAppearance(named:.aqua)', '''NSApp.appearance = NSAppearance(named:.aqua)
-                model.queues = [Printer(id:"Studio_Printer",options:["printer-info":"Studio Printer","device-uri":"ipp://studio.local","printer-make-and-model":"Epson ET-2850"],standard:true)]'''),
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
+                    if ["connect","methods"].contains(StudioShots.mode) { model.queues = [Printer(id:"Studio_Printer",options:["printer-info":"Studio Printer","device-uri":"usb://Studio","printer-make-and-model":"Epson ET-2850"],standard:true)] }
+                }'''),
             ('direct.displayName = "Office scanner"', '''if ["connect","methods"].contains(StudioShots.mode) { return }
                     direct.displayName = "Studio Printer"'''),
             ('StudioShots.save(window,"scan")','''if ["connect","methods"].contains(StudioShots.mode) {
@@ -80,7 +82,6 @@ if ["start","destination","routes","print","advanced","paper"].contains(sceneNam
             while'''))
     patch('PrinterWizard.swift',('.task(id:refreshID) {','.task(id:refreshID) { waiting = false; if !sceneName.isEmpty { return }'))
     patch('PrintDialog.swift',('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
-        ('if expanded { advanced }','if expanded { advanced }'),
         ('}.padding(4)\n                }\n                Divider()', '}.padding(4)\n                }.defaultScrollAnchor(sceneName == "advanced" ? .bottom : .top)\n                Divider()'),
         ('         .onChange(of:name,initial:true)', '''         .overlay {
              if sceneName == "start" {
@@ -155,11 +156,12 @@ def run(folder):
         args = args[:args.index('-o')]
         if '-O' in args: args.remove('-O')
         stage(args,folder,scan)
-        subprocess.run(args+['-D','STUDIO_SHOTS','tests/StudioShots.swift','-o',binary],check=True)
+        subprocess.run(args+['-j','3','-D','STUDIO_SHOTS','tests/StudioShots.swift','-o',binary],check=True)
         subprocess.run(['codesign','--force','--sign','-',bundle],check=True)
         for mode in (['connect','methods','crop','scan'] if scan else prints):
             flags = ['--window-test'] if scan else (['--edit'] if mode=='print' else [])
-            subprocess.run([binary,*flags,mode,folder],check=True,timeout=30)
+            print("Starting",mode,flush=True)
+            subprocess.run([binary,*flags,mode,folder],check=True,timeout=18)
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(capture,commands))

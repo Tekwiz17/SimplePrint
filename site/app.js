@@ -26,7 +26,7 @@ const tours={
    ['routes','Switch connections','For a merged printer, choose Wireless or USB beside its name. A dimmed connection is unavailable.'],
    ['print','Make a final page check','Open Edit pages to skip blanks and change the page order. Use the export button to save the result as a PDF.'],
    ['paper','Find the right paper','Search by name or dimensions. Star a favorite size or save a custom size for this printer.'],
-   ['advanced','Fit more on each sheet','Open Advanced for scaling, margins and pages per sheet. Tray and quality settings depend on your driver.']
+   ['advanced','Fit more on each sheet','Open Advanced for scaling, margins and pages per sheet. Choose a tray and paper type, or turn on Quiet Mode for late-night printing when your driver supports it.']
   ]],
   ['Set up your Mac',[
    ['general','Choose your defaults','Set your preferred printer, paper size, color and two-sided printing. Open SimpleScan from the sidebar.'],
@@ -35,7 +35,7 @@ const tours={
    ['ink','Check supplies','Expand a printer to see the ink or toner levels it reports. Offline readings may be out of date.'],
    ['drivers','Find a driver','Check for driver updates, search the supported models or import a custom driver.'],
    ['driver-detail','Compare driver options','Check which driver each connection uses and see whether a manufacturer package is available.'],
-   ['diagnostics','Check the receiver','If a preview doesn’t open, check the receiver in Diagnostics. Wait for Listening before sending another document.'],
+   ['diagnostics','Check your printer','Check the receiver and driver capabilities in Diagnostics. In Maintenance, supported printers can print a test page, refresh supplies or clean the printhead.'],
    ['updates','Keep both apps current','Check for updates here or turn on daily checks. SimplePrint includes the matching SimpleScan version.'],
    ['about','Get support','Check the installed version, read the license or report an issue on GitHub.']
   ]]

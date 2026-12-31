@@ -177,3 +177,19 @@ Copyright © 2026 Tekwiz17. SimplePrint is distributed under the [GNU Affero Gen
 ## Scanner dependencies
 
 The separate scanimage executable uses SANE backends 1.4.0 and libjpeg-turbo 3.2.2. The build downloads checksum-pinned sources and builds both architectures locally on GitHub Actions. No Homebrew installation is required on the user's Mac. Corresponding upstream source archives are included in ScannerSources.zip on the release page, with build instructions in scanner-build.sh. See SimpleScan.app/Contents/Resources/ScannerLicenses for third-party notices. This software is based in part on the work of the Independent JPEG Group.
+
+## Printer care
+
+Open Settings → Maintenance and check the printer and connection at the top. SimplePrint shows only the standard commands listed by the installed driver with a CUPS command filter. An installed printer utility may offer more. If the queue is busy or offline, wait for it to be idle.
+
+- **Refresh Supply Levels** requests a reading. Some drivers only report estimates or cached levels.
+- **Print Self-Test** uses paper. The printer determines the pattern.
+- **Clean Printhead** uses ink. Confirm only when needed. Leave the printer on and wait for it to finish before checking the result.
+
+The status reflects the Mac’s queue. Check the printer before repeating a request, even if the queue no longer lists it.
+
+## Driver options
+
+Open Advanced in a print job. Quiet Mode may slow printing. Borderless can crop edges and requires compatible media. Default leaves the choice to the queue. Controls depend on the installed driver and connection. SimplePrint skips ambiguous numeric switches. Check Settings → Diagnostics → Driver capabilities for details.
+
+Refresh checks for changes. Reset Driver Options clears job-specific overrides and quality while preserving your document edits and paper size.

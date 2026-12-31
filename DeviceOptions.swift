@@ -240,11 +240,11 @@ struct JobDriver {
     private let report:String
 
     init(queue:String) {
-        self.init(report:(try? run("/usr/bin/lpoptions",["-p",queue,"-l"])) ?? "")
+        self.init(report:(try? run("/usr/bin/lpoptions",["-p",queue,"-l"])) ?? "",profile:DriverProfile(queue:queue))
     }
-    init(report:String) {
+    init(report:String,profile:DriverProfile = DriverProfile(ppd:"")) {
         self.report = report
-        options = DeviceOption.parse(report)
+        options = DeviceOption.parse(report,profile:profile)
     }
 
     func colorArguments(mono:Bool) -> [String] {
@@ -292,7 +292,12 @@ struct DeviceOption:Identifiable {
     let title:String
     let values:[String]
     let standard:String?
+    var captions:[String:String] = [:]
     static let labels = [
+        "epij_silt":"Quiet Mode","quietmode":"Quiet Mode","silentmode":"Quiet Mode","quietprintmode":"Quiet Mode","brquietmode":"Quiet Mode",
+        "epij_bdls":"Borderless","borderless":"Borderless","borderlessprinting":"Borderless",
+        "epij_qual":"Driver quality","epij_medi":"Paper type","duplex":"Binding","epij_dbsidbin":"Binding",
+
         "pagesize":"Paper size","media-size":"Paper size","media":"Paper size","pageregion":"Paper size",
         "hpinputslot":"Paper source","brinputslot":"Paper source","epsoninputslot":"Paper source","efinputslot":"Paper source","cnpapersource":"Paper source","input-tray":"Paper source",
         "mediatype":"Paper type","media-type":"Paper type","brmediatype":"Paper type","cnmediatype":"Paper type","efmediatype":"Paper type",
@@ -302,7 +307,7 @@ struct DeviceOption:Identifiable {
         "hpeconomode":"Economy mode","economode":"Economy mode",
         "printquality":"Driver quality","cupsprintquality":"Driver quality","brquality":"Driver quality","cnquality":"Driver quality","hpprintquality":"Driver quality","efquality":"Driver quality"
     ]
-    static func parse(_ text:String) -> [DeviceOption] {
+    static func parse(_ text:String,profile:DriverProfile = DriverProfile(ppd:"")) -> [DeviceOption] {
         var found = [DeviceOption]()
         for line in text.split(separator:"\n") {
             guard let colon = line.range(of:": ")?.lowerBound ?? line.firstIndex(of:":"),
@@ -318,12 +323,32 @@ struct DeviceOption:Identifiable {
                 if word.first == "*" { standard = value }
                 values.append(value)
             }
-            if values.count > 1 || (!values.isEmpty && ["Paper source","Paper size"].contains(label)) { found.append(DeviceOption(id:key,title:label,values:values,standard:standard)) }
+            var captions = [String:String]()
+            for value in values {
+                let token = (key+" "+value).lowercased()
+                captions[value] = profile.names[token]
+                if key == "MediaType" && captions[value] == nil { captions[value] = profile.names["epij_medi "+value.lowercased()] }
+            }
+            if ["Quiet Mode","Borderless"].contains(label) {
+                var binary = [String:String]()
+                for value in values {
+                    let title = (captions[value] ?? value).lowercased()
+                    if ["on","true","yes","enabled","enable"].contains(title) { binary[value] = "On" }
+                    if ["off","false","no","disabled","disable"].contains(title) { binary[value] = "Off" }
+                }
+                guard binary.count == 2, Set(binary.values).count == 2 else { continue }
+                values = values.filter { binary[$0] != nil }.sorted { binary[$0]! < binary[$1]! }
+                captions = binary
+            }
+            if label == "Paper type" || label == "Driver quality" {
+                values = values.filter { Int($0) == nil || Int(captions[$0] ?? $0) == nil }
+            }
+            if values.count > 1 || (!values.isEmpty && ["Paper source","Paper size"].contains(label)) { found.append(DeviceOption(id:key,title:label,values:values,standard:standard,captions:captions)) }
         }
         return found.sorted{$0.title < $1.title}
     }
     static func read(_ name:String) throws -> [DeviceOption] {
-        parse(try run("/usr/bin/lpoptions",["-p",name,"-l"]))
+        parse(try run("/usr/bin/lpoptions",["-p",name,"-l"]),profile:DriverProfile(queue:name))
     }
     static func arguments(_ selection:[String:String], from options:[DeviceOption]) throws -> [String] {
         var args = [String]()
@@ -363,12 +388,12 @@ struct DeviceControls:View {
                 if item.title == "Driver quality" || item.title == "Resolution" { quality = 0 }
             }
         })) {
-            Text(item.standard.flatMap { Int($0) == nil ? $0 : nil }.map { "Default · "+DeviceOption.display($0) } ?? "Printer default").tag("")
-            ForEach(item.values,id:\.self) { value in Text(DeviceOption.display(value)).tag(value) }
+            Text(item.standard.flatMap { item.values.contains($0) ? $0 : nil }.map { "Default · "+item.name($0) } ?? "Printer default").tag("")
+            ForEach(item.values,id:\.self) { value in Text(item.name(value)).tag(value) }
         }
     }
     var body:some View {
-        let extra = options.filter { !["Paper source","Paper size"].contains($0.title) }
+        let extra = options.filter { !["Paper source","Paper size","Quiet Mode","Borderless","Binding","Driver quality"].contains($0.title) }
         VStack(alignment:.leading,spacing:12) {
             PaperPicker(paper:$paper,options:options,landscape:landscape,queue:queue)
             let source = options.first(where:{$0.title == "Paper source"})
@@ -379,16 +404,35 @@ struct DeviceControls:View {
                 Picker("Paper tray",selection:.constant(label)) { Text(label).tag(label) }
                     .disabled(pending).help(source == nil ? "The driver chooses the paper tray." : "Only one tray is available.")
             }
+            Picker("Quality",selection:$quality) {
+                Text("Printer default").tag(0)
+                Text("Draft").tag(3)
+                Text("Normal").tag(4)
+                Text("High").tag(5)
+            }
+            if let media = extra.first(where:{$0.title == "Paper type"}) { picker(media,media.title) }
+            ForEach(options.filter { ["Quiet Mode","Borderless"].contains($0.title) }) { item in
+                Picker(item.title,selection:Binding<String>(get:{selections[item.id] ?? ""},set:{ value in
+                    selections[item.id] = value.isEmpty ? nil : value
+                })) {
+                    Text("Default").tag("")
+                    ForEach(item.values,id:\.self) { value in Text(item.name(value)).tag(value) }
+                }.pickerStyle(.segmented).controlSize(.regular)
+                if let value = selections[item.id], item.name(value) == "On" {
+                    Text(item.title == "Quiet Mode" ? "Printing may take longer." : "Use a supported paper size and type. Edges may be cropped.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            ForEach(extra.filter { $0.title != "Paper type" }) { item in picker(item,item.title) }
             HStack {
-                Text("Driver options").font(.subheadline.weight(.medium))
+                Button("Reset Driver Options") { selections = [:]; quality = 0 }
+                    .disabled(selections.isEmpty && quality == 0).help("Restore the driver defaults for this job. Page edits stay intact.")
                 Spacer()
                 if pending { ProgressView().controlSize(.small) }
-                Button { selections = [:]; refresh = UUID() } label: { Image(systemName:"arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Reset and refresh printer options")
-                    .accessibilityLabel("Reset and refresh printer options").disabled(pending)
-            }
+                Button { refresh = UUID() } label: { Image(systemName:"arrow.clockwise") }
+                    .help("Refresh printer options").accessibilityLabel("Refresh printer options").disabled(pending)
+            }.buttonStyle(.borderless)
             if !pending && !problem.isEmpty { Text(problem).font(.caption).foregroundStyle(.secondary) }
-            ForEach(extra) { item in picker(item,item.title) }
         }.task(id:refresh) {
             pending = true
             let result = await Task.detached(priority:.utility) { try? DeviceOption.read(queue) }.value
@@ -401,5 +445,90 @@ struct DeviceControls:View {
             report(queue,supported)
             pending = false
         }
+    }
+}
+
+enum ServiceAction:String,CaseIterable,Identifiable {
+    case clean = "Clean", test = "PrintSelfTestPage", levels = "ReportLevels"
+    var id:String { rawValue }
+    var command:String { "#CUPS-COMMAND\n" + (self == .clean ? "Clean all" : rawValue) + "\n" }
+    var title:String {
+        switch self {
+        case .clean: return "Clean Printhead"
+        case .test: return "Print Self-Test"
+        case .levels: return "Refresh Supply Levels"
+        }
+    }
+    var detail:String {
+        switch self {
+        case .clean: return "Uses ink. Keep the printer on until cleaning finishes."
+        case .test: return "Load plain paper. The printer chooses the test pattern."
+        case .levels: return "Ask the printer for updated ink or toner levels."
+        }
+    }
+}
+
+struct DriverProfile {
+    var names = [String:String]()
+    var commands = Set<String>()
+    var filter = false
+    var utility:URL?
+    var actions:[ServiceAction] { filter ? ServiceAction.allCases.filter { commands.contains($0.rawValue.lowercased()) } : [] }
+
+    init(queue:String) {
+        guard !queue.isEmpty, queue.lowercased() != "simpleprint",
+              !queue.contains("/"), !queue.contains("..") else { self.init(ppd:""); return }
+        var data = try? Data(contentsOf:URL(fileURLWithPath:"/etc/cups/ppd/"+queue+".ppd"))
+        if data == nil, let path = sp_ppd_copy(queue) {
+            defer { unlink(path); free(path) }
+            data = try? Data(contentsOf:URL(fileURLWithPath:String(cString:path)))
+        }
+        self.init(ppd:data.flatMap { String(data:$0,encoding:.utf8) ?? String(data:$0,encoding:.isoLatin1) } ?? "")
+    }
+    init(ppd:String) {
+        for line in ppd.split(whereSeparator:{$0.isNewline}) where line.first == "*" {
+            guard let colon = line.firstIndex(of:":") else { continue }
+            let key = String(line[line.index(after:line.startIndex)..<colon])
+            let value = line[line.index(after:colon)...].trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"\"")))
+            switch key {
+            case "cupsCommands":
+                commands.formUnion(value.lowercased().split(whereSeparator:{$0.isWhitespace || $0 == ","}).map(String.init))
+            case "cupsFilter","cupsFilter2":
+                if value.hasPrefix("application/vnd.cups-command ") { filter = true }
+            case "APPrinterUtilityPath":
+                let url = URL(fileURLWithPath:value).resolvingSymlinksInPath().standardizedFileURL
+                if url.path.hasPrefix("/Library/Printers/"), url.pathExtension == "app",
+                   FileManager.default.fileExists(atPath:url.path) { utility = url }
+            default:
+                guard let slash = key.firstIndex(of:"/") else { continue }
+                let token = String(key[..<slash]).lowercased()
+                let label = String(key[key.index(after:slash)...]).trimmingCharacters(in:.whitespaces)
+                if token.contains(" "), !label.isEmpty { names[token] = label }
+            }
+        }
+    }
+}
+
+extension DeviceOption {
+    func name(_ value:String) -> String { captions[value] ?? Self.display(value) }
+    func match(_ words:[String]) -> String? {
+        for word in words {
+            if let value = values.first(where:{ name($0).lowercased() == word || $0.lowercased() == word }) { return value }
+        }
+        return nil
+    }
+    static func qualityArgs(_ level:Int,_ options:[DeviceOption]) -> [String] {
+        guard let words = [3:["draft","fast","economy"],4:["normal","standard","normal quality"],5:["high","best","fine","high quality"]][level] else { return [] }
+        var args = ["-o","print-quality="+String(level)]
+        if let item = options.first(where:{$0.title == "Driver quality"}), let value = item.match(words) {
+            args += ["-o",item.id+"="+value]
+        }
+        return args
+    }
+    static func sidesArgs(_ sides:String,_ options:[DeviceOption]) -> [String] {
+        let words = sides == "one-sided" ? ["none","off","simplex"] :
+            (sides == "two-sided-long-edge" ? ["duplexnotumble","long edge","long-edge binding"] : ["duplextumble","short edge","short-edge binding"])
+        guard let item = options.first(where:{$0.title == "Binding"}), let value = item.match(words) else { return [] }
+        return ["-o",item.id+"="+value]
     }
 }

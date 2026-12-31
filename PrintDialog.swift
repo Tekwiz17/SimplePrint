@@ -793,12 +793,6 @@ struct Job: View {
                 Button("Fit") { scaleDraft = nil; format.scale = 100 }
             }
 
-            Picker("Quality",selection:$quality) {
-                Text("Printer default").tag(0)
-                Text("Draft").tag(3)
-                Text("Normal").tag(4)
-                Text("High").tag(5)
-            }
             .onChange(of:quality) { _,value in
                 if value != 0 {
                     selections = selections.filter { !["Resolution","Driver quality"].contains(DeviceOption.labels[$0.key.lowercased()] ?? "") }
@@ -843,7 +837,7 @@ struct Job: View {
         let input = bytes
         let rememberJob = UserDefaults.standard.bool(forKey:"remember")
         var args = ["-d",queue,"-n",String(copies),"-o","sides="+duplex]
-        if quality != 0 { args += ["-o","print-quality="+String(quality)] }
+
         if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
         let selectedOptions = quick == nil ? selections : [:]
         let arguments = args
@@ -858,7 +852,9 @@ struct Job: View {
                 let jobDriver = JobDriver(queue:queue)
                 let driver = jobDriver.options
                 let media = try PaperStock.media(format.paper,driver)
-                let additional = ["-o","media="+media] + (try DeviceOption.arguments(selectedOptions,from:driver))
+                var additional = ["-o","media="+media] + (try DeviceOption.arguments(selectedOptions,from:driver))
+                additional += DeviceOption.qualityArgs(quality,driver)
+                additional += DeviceOption.sidesArgs(duplex,driver)
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }

@@ -469,6 +469,31 @@ if CommandLine.arguments.contains("--test") {
     let secondRoute = Printer(id:"wifi",options:["device-uri":"ipp://A","printer-make-and-model":"EPSON ET 2850, AirPrint"],standard:false)
     checkTest(secondRoute.candidate([firstRoute,secondRoute])?.id == "cable")
     checkTest(secondRoute.candidate([firstRoute,secondRoute,firstRoute]) == nil)
+    let serviceProfile = DriverProfile(ppd:"""
+    *cupsFilter: "application/vnd.cups-command 0 commandtoescp"
+    *cupsCommands: "Clean PrintSelfTestPage ReportLevels Unknown"
+    *EPIJ_Silt 2/On: ""
+    *EPIJ_Silt 1/Off: ""
+    *EPIJ_Qual 303/Standard: ""
+    *EPIJ_Qual 307/High: ""
+    *EPIJ_Bdls 0/Off: ""
+    *EPIJ_Bdls 1/On: ""
+    *EPIJ_Medi 0/Plain Paper: ""
+    *EPIJ_Medi 93/Glossy: ""
+    """)
+    checkTest(serviceProfile.actions.count == 3)
+    checkTest(ServiceAction.clean.command == "#CUPS-COMMAND\nClean all\n")
+    checkTest(DriverProfile(ppd:"*cupsCommands: Clean").actions.isEmpty)
+    let quietLine = "EPIJ_Silt/Quiet Mode: *0 1 2"
+    checkTest(DeviceOption.parse(quietLine).isEmpty)
+    let mapped = DeviceOption.parse(quietLine+"\nEPIJ_Qual/Print Quality: *303 307\nEPIJ_Bdls/Borderless: *0 1\nEPIJ_Medi/Media: *0 93\nDuplex/Binding: *None DuplexTumble DuplexNoTumble",profile:serviceProfile)
+    checkTest(mapped.first(where:{$0.title == "Quiet Mode"})?.values == ["1","2"])
+    checkTest(mapped.first(where:{$0.title == "Paper type"})?.name("93") == "Glossy")
+    checkTest(mapped.first(where:{$0.title == "Borderless"})?.name("1") == "On")
+    checkTest(DeviceOption.qualityArgs(5,mapped).last == "EPIJ_Qual=307")
+    checkTest(DeviceOption.sidesArgs("two-sided-long-edge",mapped).last == "Duplex=DuplexNoTumble")
+    checkTest(DeviceOption.parse("QuietMode/Quiet: *False True").count == 1)
+    checkTest(Printer(id:"Unit",options:["device-uri":"usb://Example","printer-state":"4"],standard:false).serviceReady == false)
     let controls = DeviceOption.parse("MediaType/Media: *Plain Glossy\nBRResolution/Resolution: 300dpi *600dpi\nCNFeed/Feed: *Auto Rear\nHPEconoMode/Economy: *False True\nUntrusted/Other: A B")
     checkTest(controls.count == 4)
     checkTest(controls.first(where:{$0.id == "MediaType"})?.standard == "Plain")

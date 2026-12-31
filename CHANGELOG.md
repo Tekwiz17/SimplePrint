@@ -1,2 +1,5 @@
-- Fixed a printing issue where a saved grayscale setting could override Color on Epson and other supported drivers.
-- Print, Quick Print and the test page now use the selected printer’s reported color options without changing system defaults.
+- Find Maintenance beside Diagnostics. Choose a printer to see its available cleaning, self-test and supply controls.
+- Confirm ink and paper use before cleaning or printing a test page. SimplePrint checks the queue again before sending the request.
+- Choose Quiet Mode and Borderless in Advanced when the driver identifies both On and Off.
+- See readable paper types and improved quality and duplex matching on supported drivers.
+- Refresh driver options without losing changes, or reset them without undoing page edits.

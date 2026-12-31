@@ -5,7 +5,7 @@ import Network
 import ServiceManagement
 
 enum Pane:String,CaseIterable {
-    case general = "General", presets = "Presets", printers = "My Printers", add = "Add Printer", drivers = "Drivers", diagnostics = "Diagnostics", updates = "Updates", about = "About"
+    case general = "General", presets = "Presets", printers = "My Printers", add = "Add Printer", drivers = "Drivers", diagnostics = "Diagnostics", maintenance = "Maintenance", updates = "Updates", about = "About"
     var symbol:String {
         switch self {
         case .presets: return "slider.horizontal.3"
@@ -14,6 +14,7 @@ enum Pane:String,CaseIterable {
         case .add: return "plus.circle"
         case .drivers: return "externaldrive"
         case .diagnostics: return "stethoscope"
+        case .maintenance: return "wrench.and.screwdriver"
         case .updates: return "arrow.down.circle"
         case .about: return "info.circle"
         }
@@ -63,7 +64,7 @@ struct SettingsPane:View {
                     }
                 }
                 Section("Printers") {
-                    ForEach([Pane.printers,.add,.drivers,.diagnostics],id:\.self) { item in
+                    ForEach([Pane.printers,.add,.drivers,.diagnostics,.maintenance],id:\.self) { item in
                         Label(item.rawValue,systemImage:item.symbol).tag(item)
                     }
                 }
@@ -98,7 +99,7 @@ struct SettingsPane:View {
                     }
                     Text(current.rawValue).font(.title2.weight(.semibold))
                     Spacer()
-                    if [.printers,.diagnostics,.add].contains(current) {
+                    if [.printers,.diagnostics,.maintenance,.add].contains(current) {
                         if let refreshed { Text(refreshed,style:.time).font(.caption).foregroundStyle(.secondary) }
                         Button { refreshID = UUID() } label: { Image(systemName:"arrow.clockwise") }
                             .buttonStyle(.borderless).help("Refresh printer status").accessibilityLabel("Refresh printer status")
@@ -194,6 +195,7 @@ struct SettingsPane:View {
                 refreshID = UUID()
                 pane = .printers
             })
+        case .maintenance: MaintenancePane(devices:list,preferred:name,counts:count,refresh:refreshID)
         case .diagnostics:
             Section("SimplePrint") {
                 LabeledContent("Virtual printer",value:active ? "Installed" : "Missing")
@@ -231,6 +233,7 @@ struct SettingsPane:View {
                         Spacer()
                         Button("Check Connection") { connection = p }
                     }
+                    DriverDisclosure(printer:p).id(p.id + refreshID.uuidString)
                 }
             }
             Button("Open Printers & Scanners",action:systemPrinters)
@@ -461,3 +464,177 @@ struct SettingsPane:View {
     }
 }
 
+private struct DriverDisclosure:View {
+    let printer:Printer
+    @State private var expanded = false
+    @State private var summary = ""
+    var body:some View {
+        DisclosureGroup("Driver capabilities",isExpanded:$expanded) {
+            if expanded {
+                Text(summary.isEmpty ? "Checking…" : summary).font(.callout).foregroundStyle(.secondary)
+                    .textSelection(.enabled).task {
+                        let device = printer
+                        let value = await Task.detached(priority:.utility) {
+                            let profile = DriverProfile(queue:device.id)
+                            let raw = (try? run("/usr/bin/lpoptions",["-p",device.id,"-l"])) ?? ""
+                            let options = DeviceOption.parse(raw,profile:profile)
+                            var lines = [String]()
+                            let titles = options.map { $0.title }.sorted()
+                            lines.append(titles.isEmpty ? "No driver options reported." : titles.joined(separator:" · "))
+                            if raw.contains("EPIJ_Silt/") && !titles.contains("Quiet Mode") {
+                                lines.append("Quiet Mode values have no clear On and Off labels.")
+                            }
+                            lines.append(profile.actions.isEmpty ? "No maintenance commands reported." : profile.actions.map { $0.title }.joined(separator:" · "))
+                            return lines.joined(separator:"\n")
+                        }.value
+                        if !Task.isCancelled { summary = value }
+                    }
+            }
+        }
+    }
+}
+
+extension Printer {
+    var serviceReady:Bool {
+        !virtual && !rawAddress.isEmpty && available && options["printer-state"] == "3"
+    }
+}
+
+extension ServiceAction {
+    func submit(to original:Printer) throws -> Int32 {
+        guard original.serviceReady,
+              let current = livePrinters().first(where:{$0.id == original.id && $0.rawAddress == original.rawAddress}),
+              current.serviceReady, DriverProfile(queue:current.id).actions.contains(self),
+              sp_active(current.id) == 0 else {
+            throw Failure("Check that this printer is idle and still supports this action. Refresh and try again.")
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".command")
+        try Data(command.utf8).write(to:file,options:.withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at:file) }
+        let job = sp_command(current.id,file.path)
+        guard job > 0 else { throw Failure("The print queue rejected the request. Check the printer and its driver.") }
+        return job
+    }
+}
+
+private struct MaintenancePane:View {
+    let devices:[Printer]
+    let preferred:String
+    let counts:[String:Int]
+    let refresh:UUID
+    @State private var selected = ""
+    @State private var picking = false
+    private var device:Printer? {
+        if !selected.isEmpty { return devices.first { $0.id == selected } }
+        return devices.first { $0.id == preferred } ?? devices.first(where:{$0.available}) ?? devices.first
+    }
+    var body:some View {
+        if devices.isEmpty {
+            ContentUnavailableView("No printers",systemImage:"printer",description:Text("Add a printer to see its maintenance options."))
+        } else {
+            Section {
+                HStack {
+                    if let p = device { PrinterHeading(p:p) }
+                    else { Text("Printer unavailable"); Spacer() }
+                    Button("Change…") { picking = true }.popover(isPresented:$picking) {
+                        PrinterChoices(devices:devices,selected:device?.id ?? "",defaults:true) { p in
+                            selected = p.id
+                            picking = false
+                        }.padding().frame(width:440)
+                    }
+                }
+            }
+            if let p = device {
+                ServiceControls(printer:p,queued:counts[p.id],refresh:refresh)
+                    .id(p.id+"|"+p.rawAddress)
+                    .onAppear { selected = p.id }
+            }
+        }
+    }
+}
+
+private struct ServiceControls:View {
+    let printer:Printer
+    let queued:Int?
+    let refresh:UUID
+    @State private var profile:DriverProfile?
+    @State private var confirm:ServiceAction?
+    @State private var busy = false
+    @State private var message = ""
+    private var ready:Bool { printer.serviceReady && queued == 0 && !busy }
+
+    var body:some View {
+        Section {
+            if let info = profile {
+                if info.actions.isEmpty {
+                    Label("This driver doesn’t offer direct maintenance.",systemImage:"info.circle")
+                    Text("Check the printer’s own controls or its manufacturer utility.").foregroundStyle(.secondary)
+                }
+                ForEach(info.actions) { action in
+                    HStack(spacing:12) {
+                        Image(systemName:action == .clean ? "drop" : action == .test ? "doc.text" : "arrow.clockwise")
+                            .foregroundStyle(Color.accentColor).frame(width:24)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(action.title).fontWeight(.medium)
+                            Text(action.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
+                        Spacer()
+                        Button(action == .clean ? "Clean…" : action == .test ? "Print…" : "Refresh") {
+                            if action == .levels { send(action) } else { confirm = action }
+                        }.disabled(!ready).accessibilityLabel(action.title)
+                    }.padding(.vertical,4)
+                }
+                if !ready && !busy && !info.actions.isEmpty {
+                    Text(printer.guidance ?? "Wait for an idle printer and an empty queue.").foregroundStyle(.secondary)
+                }
+                if let url = info.utility {
+                    Button("Open "+url.deletingPathExtension().lastPathComponent,systemImage:"arrow.up.forward.app") {
+                        if !NSWorkspace.shared.open(url) { message = "Couldn’t open the printer utility." }
+                    }.disabled(busy)
+                }
+            } else { ProgressView("Checking driver…").controlSize(.small) }
+            if !message.isEmpty {
+                HStack {
+                    if busy { ProgressView().controlSize(.small) }
+                    Text(message).font(.callout).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+        }.task(id:refresh) {
+            let id = printer.id
+            let result = await Task.detached(priority:.utility) { DriverProfile(queue:id) }.value
+            if !Task.isCancelled { profile = result }
+        }.alert(item:$confirm) { action in
+            Alert(title:Text(action.title+"?"),message:Text(printer.name+" · "+printer.route+"\n"+action.detail),
+                  primaryButton:.default(Text(action == .clean ? "Clean" : "Print")) { send(action) },
+                  secondaryButton:.cancel())
+        }
+        if !printer.levels.isEmpty { Section { SupplyView(p:printer) } }
+    }
+    private func send(_ action:ServiceAction) {
+        guard ready else { return }
+        busy = true
+        message = "Checking printer…"
+        let target = printer
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let job = try await Task.detached { try action.submit(to:target) }.value
+                message = "Submitted to the print queue."
+                for _ in 0..<45 {
+                    try await Task.sleep(nanoseconds:2_000_000_000)
+                    let state = await Task.detached { sp_job_state(target.id,job) }.value
+                    switch state {
+                    case 9: message = "Queue completed the request. Check the printer for the result."; return
+                    case 7: message = "Request canceled."; return
+                    case 8: message = "Request failed. Check the printer."; return
+                    case 4,6: message = "Request paused. Check the print queue."; return
+                    case 5: message = "The queue is processing your request."
+                    case 0: message = "Submitted. Check the printer before repeating the request."; return
+                    default: break
+                    }
+                }
+                message = "Still awaiting confirmation. Check the printer before retrying."
+            } catch { message = error.localizedDescription }
+        }
+    }
+}

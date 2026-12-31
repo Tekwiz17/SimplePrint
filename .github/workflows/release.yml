@@ -32,8 +32,8 @@ jobs:
           gh release list --limit 100 --json tagName > "$RUNNER_TEMP/releases.json"
           python3 - "$RUNNER_TEMP/releases.json" >> "$GITHUB_ENV" <<'PY'
           import json, re, sys
-          versions = [int(m[1]) for item in json.load(open(sys.argv[1])) if (m := re.fullmatch(r'v0\.5\.(\d+)', item['tagName']))]
-          print("VERSION=0.5." + str(max(versions, default=-1)+1))
+          versions = [int(m[1]) for item in json.load(open(sys.argv[1])) if (m := re.fullmatch(r'v0\.6\.(\d+)', item['tagName']))]
+          print("VERSION=0.6." + str(max(versions, default=-1)+1))
           PY
       - name: Require a bullet changelog
         run: |
@@ -101,4 +101,3 @@ jobs:
         run: |
           if [ "$RESULT" != success ]; then RESULT=failure; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="SimplePrint v$VERSION"
-

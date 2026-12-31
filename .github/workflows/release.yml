@@ -104,8 +104,17 @@ jobs:
       - name: Refresh native screenshots
         id: screenshots
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash tests/publish-shots.sh
+        run: |
+          sudo lpadmin -p SimplePrint -D SimplePrint -v socket://127.0.0.1:49371 -P "$PWD/SimplePrint.ppd" -E
+          lpoptions -d SimplePrint
+          bash tests/publish-shots.sh
+      - uses: actions/upload-artifact@v4
+        if: steps.screenshots.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: native-tour
+          path: ${{ runner.temp }}/tour/*.webp
+          if-no-files-found: error
+          retention-days: 14
       - if: steps.screenshots.outcome == 'failure'
         run: echo "::warning::Screenshots unchanged. Check the capture log and run Refresh native screenshots on main."

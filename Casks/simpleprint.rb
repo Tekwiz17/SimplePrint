@@ -1,6 +1,6 @@
 cask "simpleprint" do
-  version "0.5.4"
-  sha256 "a359beb575f31bf732cb24a2d2df03ae578cfd4dbb3189a2d20b0eaccff112fd"
+  version "0.6.0"
+  sha256 "3c92049af276f03e5aaec01f527c1683e515e0a419882c8ac80e11dbe05d62f9"
 
   url "https://github.com/Tekwiz17/SimplePrint/releases/download/v#{version}/SimplePrint.zip"
   name "SimplePrint"

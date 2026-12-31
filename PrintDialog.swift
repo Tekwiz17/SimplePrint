@@ -382,7 +382,11 @@ struct Job: View {
     }
     @State private var history = EditHistory<PageEdits>()
     @State private var dropping:Int?
+    #if STUDIO_SHOTS
+    @State private var editingPages = CommandLine.arguments.contains("--edit")
+    #else
     @State private var editingPages = false
+    #endif
     @State private var scan = false
     @State private var scanning = false
     @State private var token = UUID().uuidString
@@ -394,7 +398,7 @@ struct Job: View {
         let order = format.edits.order.isEmpty ? Array(0..<source.pageCount) : format.edits.order
         return VStack(spacing:6) {
             HStack {
-                Text("Click to include or skip · Drag to reorder").font(.caption).foregroundStyle(.secondary)
+                Text("Click to skip · Drag to reorder").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     if let previous = history.undo(format.edits) { format.edits = previous }
@@ -447,7 +451,7 @@ struct Job: View {
                 }.disabled(scanning).buttonStyle(.borderless)
                 Spacer()
                 if scanning { ProgressView().controlSize(.small) }
-                else if scan { Text("\(format.skipped.count) blank").font(.caption).foregroundStyle(.secondary) }
+                else if scan && !format.skipped.isEmpty { Text("\(format.skipped.count) blank").font(.caption).foregroundStyle(.secondary) }
                 Toggle("Skip blank pages",isOn:$scan).toggleStyle(.switch).controlSize(.small)
             }.padding(.horizontal,14).padding(.vertical,9).glassPanel(18)
             Group {
@@ -674,18 +678,15 @@ struct Job: View {
                         ChoiceRow(title:"Layout",first:"Portrait",second:"Landscape",value:$format.landscape)
                         if !monoOnly { ChoiceRow(title:"Color",first:"Black & white",second:"Color",value:Binding(get:{ !format.mono },set:{ format.mono = !$0 })) }
                         if !simplexOnly { ChoiceRow(title:"Sides",first:"One-sided",second:"Two-sided",value:$twoSided) }
-                        HStack {
-                            Text("Save ink")
-                            Spacer()
-                            Toggle("Save ink",isOn:$format.economy).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                        }
-                            .help("Lighten text and images.")
                         Divider()
                         Button {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { expanded.toggle() }
                         } label: {
                             HStack {
                                 Text("Advanced").fontWeight(.medium)
+                                if format.economy {
+                                    Image(systemName:"drop").help("Save ink is on").accessibilityLabel("Save ink on")
+                                }
                                 Spacer()
                                 Text((PaperStock.find(format.paper)?.title ?? format.paper) + " · " + String(Int(format.scale)) + "%")
                                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
@@ -832,6 +833,8 @@ struct Job: View {
                     reportedSizes[queue] = sizes
                 }.id(name)
             }
+            Toggle("Save ink",isOn:$format.economy).toggleStyle(.switch).controlSize(.small)
+                .help("Lighten text and images for this job.")
             MarginEditor(margins:$format.margins)
             Picker("Pages per sheet",selection:$format.perSheet) {
                 ForEach([1,2,4,6,9,16],id:\.self) { n in Text("\(n)").tag(n) }

@@ -199,8 +199,9 @@ enum PrintSocket {
                 opener.executableURL = URL(fileURLWithPath:"/usr/bin/open")
                 opener.arguments = ["-g",bundle.path,"--args","--print-job"]
                 do { try opener.run() } catch { continue }
-                for attempt in 0..<115 {
-                    usleep(attempt < 16 ? 12500 : 100000)
+                for attempt in 0..<160 {
+                    // Keep retries tight through the first second of a cold start.
+                    usleep(attempt < 64 ? 15625 : 100000)
                     channel = sp_channel(0)
                     if channel >= 0 { break }
                 }

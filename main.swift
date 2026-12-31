@@ -38,7 +38,13 @@ final class Receiver {
     func start() {
         guard Self.capacity.wait(timeout:.now()) == .success else { close(fd); return }
         DispatchQueue.global(qos:.userInitiated).async { [self] in
-            defer { close(fd); Self.capacity.signal() }
+            // Only keep the process responsive while receiving this job.
+            let activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Receive a print job")
+            defer {
+                close(fd)
+                Self.capacity.signal()
+                DispatchQueue.main.async { ProcessInfo.processInfo.endActivity(activity) }
+            }
             _ = fcntl(fd,F_SETFL,0)
             var timeout = timeval(tv_sec:30,tv_usec:0)
             _ = setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
@@ -205,11 +211,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func prepareJob() -> NSWindow {
         let w = window("SimplePrint")
         w.styleMask.insert(.resizable)
-        w.contentView = NSHostingView(rootView:ProgressView("Receiving document…").frame(maxWidth:.infinity,maxHeight:.infinity))
+        // The first frame needs neither a SwiftUI tree nor a PDF renderer.
+        let shell = NSView()
+        let label = NSTextField(labelWithString:"Receiving document…")
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        shell.addSubview(label)
+        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo:shell.centerXAnchor),
+                                     label.centerYAnchor.constraint(equalTo:shell.centerYAnchor)])
+        w.contentView = shell
         w.contentMinSize = NSSize(width:740,height:510)
         w.setContentSize(NSSize(width:960,height:650))
         w.animationBehavior = .none
-        w.contentView?.layoutSubtreeIfNeeded()
+
         return w
     }
     func beginJob() -> NSWindow {
@@ -264,8 +278,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func present(_ w:NSWindow) {
         w.center()
-        NSApp.activate(ignoringOtherApps:true)
         w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps:true)
     }
     func alert(_ message:String) {
         let a = NSAlert()
@@ -629,6 +643,23 @@ if CommandLine.arguments.contains("--test") {
 }
 let app = App()
 let application = NSApplication.shared
+#if STUDIO_SHOTS
+application.setActivationPolicy(.accessory)
+application.appearance = NSAppearance(named:.aqua)
+application.finishLaunching()
+UserDefaults.standard.register(defaults:["printer":"Studio_Printer"])
+let samplePDF = StudioShots.document()
+let demoWindow = app.beginJob()
+app.show(samplePDF,samplePDF.dataRepresentation()!,in:demoWindow,discovery:Task {
+    [Printer(id:"Studio_Printer",options:["printer-info":"Studio Printer","device-uri":"ipp://studio.local","printer-state":"3","printer-is-accepting-jobs":"true"],standard:true)]
+},times:PreviewTimes())
+DispatchQueue.main.asyncAfter(deadline:.now()+1.5) {
+    StudioShots.save(demoWindow,CommandLine.arguments.contains("--edit") ? "print" : "destination")
+    exit(0)
+}
+application.run()
+exit(1)
+#endif
 if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
     application.setActivationPolicy(.accessory)
     application.finishLaunching()

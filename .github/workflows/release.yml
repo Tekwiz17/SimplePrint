@@ -2,7 +2,7 @@ name: Build and release
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '.github/workflows/site.yml', 'tests/site.cjs', '**.md', 'Casks/**']
+    paths-ignore: ['site/**', '.github/workflows/screenshots.yml', 'tests/screenshots.py', 'tests/publish-shots.sh', 'tests/StudioShots.swift', '.github/workflows/site.yml', 'tests/site.cjs', '**.md', 'Casks/**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -101,3 +101,11 @@ jobs:
         run: |
           if [ "$RESULT" != success ]; then RESULT=failure; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="SimplePrint v$VERSION"
+      - name: Refresh native screenshots
+        id: screenshots
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/publish-shots.sh
+      - if: steps.screenshots.outcome == 'failure'
+        run: echo "::warning::Screenshots unchanged. Check the capture log and run Refresh native screenshots on main."

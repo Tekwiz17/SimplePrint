@@ -73,7 +73,7 @@ struct ReviewDesk:View {
                 Spacer()
                 if !cropping {
                     ViewThatFits(in:.horizontal) {
-                        Button("Scan Another Page",systemImage:"scanner") { model.scanning = true }.fixedSize()
+                        Button("Scan Next",systemImage:"scanner") { model.scanning = true }.fixedSize()
                         Button { model.scanning = true } label: { Image(systemName:"scanner") }
                             .help("Scan another page").accessibilityLabel("Scan another page")
                     }

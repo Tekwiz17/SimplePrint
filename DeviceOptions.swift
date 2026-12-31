@@ -383,6 +383,12 @@ struct DeviceOption:Identifiable {
     }
 }
 
+// Reopening Advanced can show the last successful result immediately.
+ // Always reconcile with a fresh read. Job submission verifies the driver separately.
+@MainActor private enum RecentDriver {
+    static var last:(queue:String,time:TimeInterval,options:[DeviceOption])?
+}
+
 struct DeviceControls:View {
     let queue:String
     @Binding var paper:String
@@ -479,10 +485,13 @@ struct DeviceControls:View {
             if !pending && !problem.isEmpty { Text(problem).font(.caption).foregroundStyle(.secondary) }
         }.task(id:refresh) {
             pending = true
+            if options.isEmpty, let cached = RecentDriver.last, cached.queue == queue,
+               ProcessInfo.processInfo.systemUptime - cached.time < 60 { options = cached.options }
             let result = await Task.detached(priority:.utility) { try? DeviceOption.read(queue) }.value
             guard !Task.isCancelled else { return }
             problem = result == nil ? "Couldn’t read the driver. Try refreshing." : ""
             if let result {
+                RecentDriver.last = (queue,ProcessInfo.processInfo.systemUptime,result)
                 options = result
                 let kept = selections.filter { entry in result.contains { $0.id == entry.key && $0.values.contains(entry.value) } }
                 if kept != selections {
@@ -490,6 +499,9 @@ struct DeviceControls:View {
                     problem = "Unavailable options were reset. Review before printing."
                 }
             } else {
+                options = []
+                if RecentDriver.last?.queue == queue { RecentDriver.last = nil }
+                report(queue,[])
                 pending = false
                 return
             }

@@ -1,7 +1,5 @@
-- Pick a printer once and switch between USB and Network below its name. If a connection goes offline, SimplePrint offers the available alternative.
-- See printer status and clearer guidance in the print panel, Settings and Maintenance.
-- Keep track of changed presets, update them in place and recover draft settings when returning to a printer.
-- See where dragged pages will land and which pages are skipped.
-- Find printable paper sizes first and keep your measurements when switching between inches and millimeters.
-- Use supported maintenance commands directly in SimplePrint. The manufacturer utility lookup and launch button have been removed.
-- Find your last scanner more easily and use compact review controls in smaller SimpleScan windows.
+- Open the print window with a lighter loading view and reduce delays during cold starts.
+- Find Save Ink in Advanced, with a drop icon when it’s on.
+- Reopen printer options faster while SimplePrint checks for driver changes.
+- Hide empty blank-page counts and keep SimpleScan’s review controls compact.
+- Generate native website previews with sample documents during release builds.

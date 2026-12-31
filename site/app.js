@@ -150,7 +150,7 @@ function detail(){
    </figure>`).join('')}</div></section>`).join('')
  return '<img class="appicon" alt="" src="/'+app.icon+'.svg">'+intro(product,scan?'Scan, crop and combine pages into a searchable PDF on your Mac. Included with SimplePrint.':'A better print dialog for macOS, powered by a virtual printer. Skip blank pages, rearrange your PDF and see the sheet count before you print.','<div class="buttons">'+button+source+'</div>')+
   compare()+'<div class="chapters">'+links+'</div>'+walkthrough()+sections+
-  '<p class="note">Original screenshots with private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
+  '<p class="note">Native screenshots use demo devices or have private details blurred. Some screens show earlier versions.</p><div class="buttons">'+button+'<a class="link" href="/'+(scan?'simpleprint':'simplescan')+'">Explore '+(scan?'SimplePrint':'SimpleScan')+' →</a></div>'
 }
 function install(){
  return intro('Install SimplePrint',selected?.parent?'SimpleScan comes with SimplePrint. Follow these steps, then open SimpleScan from Settings.':'Includes SimpleScan. Requires macOS 14 or later.')+

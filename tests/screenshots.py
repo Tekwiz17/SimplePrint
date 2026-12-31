@@ -1,0 +1,56 @@
+"""Create and check the complete native tour set without altering the release build."""
+import os, platform, shlex, shutil, subprocess, sys, tempfile
+from pathlib import Path
+from PIL import Image, ImageChops, ImageStat
+
+names = ('destination', 'print', 'scan', 'preview', 'review')
+
+def validate(folder):
+    frames = []
+    for name in names:
+        with Image.open(folder / (name+'.png')) as im:
+            assert im.width >= 900 and im.height >= 600 and 1.1 < im.width/im.height < 2, name
+            frame = im.convert('RGB').resize((240,160))
+            assert min(ImageStat.Stat(frame).stddev)>15, name+' empty'
+            assert all(sum(ImageStat.Stat(ImageChops.difference(frame,f)).mean)>7 for f in frames), name+' duplicate'
+            frames.append(frame)
+            if name != 'scan':
+                # Require the colored lake illustration, including the PDFKit layer.
+                assert sum(b-r>45 and g>r and b>85 for r,g,b in frame.getdata())>350, name+' missing page'
+            out = folder/(name+'.webp')
+            im.thumbnail((2200,1600))
+            im.save(out, quality=93, method=5)
+            with Image.open(out) as check:
+                check.load()
+                assert check.size == im.size and out.stat().st_size>10000
+            print(name,im.size,out.stat().st_size,flush=True)
+
+def run(folder):
+    cpu = platform.machine()
+    # Reuse the production source lists and headers. Never launch or modify the signed archive.
+    commands = [line for line in Path('build.sh').read_text().splitlines() if line.strip().startswith('swiftc ')]
+    assert len(commands)==2
+    for line in commands:
+        scan = 'SimpleScan.swift' in line
+        app = 'SimpleScan' if scan else 'SimplePrint'
+        original = Path('SimplePrint.app')
+        if scan: original /= 'Contents/Helpers/SimpleScan.app'
+        bundle = folder/(app+'.app')
+        shutil.copytree(original,bundle,symlinks=True)
+        binary = bundle/'Contents/MacOS'/app
+        binary.unlink()
+        args = shlex.split(line.replace('$cpu',cpu))
+        args = args[:args.index('-o')]
+        if '-O' in args: args.remove('-O')
+        subprocess.run(args+['-D','STUDIO_SHOTS','tests/StudioShots.swift','-o',binary],check=True)
+        subprocess.run(['codesign','--force','--sign','-',bundle],check=True)
+        for flags in ([['--window-test']] if scan else [[],['--edit']]):
+            subprocess.run([binary,*flags,folder],check=True,timeout=30)
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        run(folder)
+        validate(folder)
+        for name in names:
+            shutil.copyfile(folder/(name+'.webp'),Path('site')/(name+'.webp'))

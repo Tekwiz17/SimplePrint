@@ -363,10 +363,12 @@ struct Workspace: View {
                 if model.pending.isEmpty && (!model.pages.isEmpty || model.canUndo || model.canRedo) {
                     Button("New Document",systemImage:"doc.badge.plus",action:model.newDocument)
                         .keyboardShortcut("n").disabled(direct.busy).help("New document (⌘N)")
+                    if model.canUndo || model.canRedo {
                     Button("Undo",systemImage:"arrow.uturn.backward") { model.restore() }
                         .keyboardShortcut("z").disabled(!model.canUndo || direct.busy).help("Undo (⌘Z)")
                     Button("Redo",systemImage:"arrow.uturn.forward") { model.restore(redo:true) }
                         .keyboardShortcut("z",modifiers:[.command,.shift]).disabled(!model.canRedo || direct.busy).help("Redo (⇧⌘Z)")
+                    }
                 }
                 if !model.pages.isEmpty && model.pending.isEmpty {
                 Picker("View",selection:$model.scanning) {
@@ -384,11 +386,29 @@ struct Workspace: View {
                     direct.displayName = "Office scanner"
                     direct.profile = try! ScanProfile(ScanLink.address("192.168.1.10",wsd:false),ScanXML(Data(caps.utf8)))
                 }
+                #if STUDIO_SHOTS
+                NSApp.appearance = NSAppearance(named:.aqua)
+                let document = StudioShots.document()
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.6) {
+                    guard let window = NSApp.windows.first(where:{ $0.title == "SimpleScan" && $0.isVisible }) else { exit(4) }
+                    StudioShots.save(window,"scan")
+                    model.pending = (0..<document.pageCount).map { Sheet(page:document.page(at:$0)!) }
+                    DispatchQueue.main.asyncAfter(deadline:.now()+1) {
+                        StudioShots.save(window,"preview")
+                        model.accept(all:true)
+                        DispatchQueue.main.asyncAfter(deadline:.now()+1) {
+                            StudioShots.save(window,"review")
+                            exit(0)
+                        }
+                    }
+                }
+                #else
                 DispatchQueue.main.asyncAfter(deadline:.now()+1.2) {
                     model.pending = [Sheet(page:PDFPage()),Sheet(page:PDFPage())]
                     model.accept(all:true)
                     model.rotate(90)
                 }
+                #endif
             } else { model.start() }
         }
         .alert("SimpleScan",isPresented:Binding(get:{model.warning != nil},set:{if !$0 { model.warning = nil }})) {
@@ -401,6 +421,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     let studio = Studio()
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.setActivationPolicy(.regular)
+        #if !STUDIO_SHOTS
         if CommandLine.arguments.contains("--window-test") {
             DispatchQueue.main.asyncAfter(deadline:.now()+2) {
                 precondition(NSApp.activationPolicy() == .regular)
@@ -409,6 +430,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
                 exit(0)
             }
         }
+        #endif
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {

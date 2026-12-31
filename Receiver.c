@@ -80,6 +80,11 @@ static int matches(uint32_t src, uint16_t sport, uint32_t dst, uint16_t dport,
         dst == htonl(INADDR_LOOPBACK) && dport == htons(49371);
 }
 
+static int recent_first(const void *a,const void *b) {
+    pid_t left=*(const pid_t *)a,right=*(const pid_t *)b;
+    return (right>left)-(right<left);
+}
+
 static int process_owner(const struct sockaddr_in *peer,uid_t *uid) {
     int n = proc_listallpids(NULL,0);
     if (n <= 0 || n > 100000) return 0;
@@ -87,6 +92,9 @@ static int process_owner(const struct sockaddr_in *peer,uid_t *uid) {
     pid_t *ids = calloc(capacity,sizeof(*ids));
     if (!ids) return 0;
     n = proc_listallpids(ids,capacity*sizeof(*ids));
+    // New CUPS backends generally have recent PIDs. Check high PIDs first
+    // without dropping any candidates or changing how ownership is proven.
+    if (n>0 && n<=capacity) qsort(ids,n,sizeof(*ids),recent_first);
     int found = 0;
     for (int i=0;i<n && i<capacity && !found;i++) {
         struct proc_bsdshortinfo before,after;

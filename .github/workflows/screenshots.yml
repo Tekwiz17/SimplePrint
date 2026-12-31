@@ -1,0 +1,17 @@
+name: Refresh native screenshots
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash build.sh
+      - run: bash tests/publish-shots.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

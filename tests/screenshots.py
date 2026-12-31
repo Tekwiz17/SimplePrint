@@ -56,7 +56,7 @@ struct SimpleScan:App {'''),
     }'''),
             ('.sheet(isPresented:$manual) {','''.overlay {
             if StudioShots.mode == "methods" {
-                ManualScanner(direct:direct,printer:nil,model:model,choose:choose)
+                ManualScanner(direct:DirectScanner(),printer:nil,model:model,choose:choose)
                     .background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).shadow(radius:18)
             }
         }

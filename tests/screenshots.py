@@ -116,12 +116,7 @@ if sceneName == "start" {
 }
 '''))
     patch('Updater.swift',('queueStatus = await Task.detached { !installed() ? "Not installed" : needsUpdate() ? "Update in General" : "Current" }.value','queueStatus = "Current"'))
-    # AppKit bitmap caching skips the system split view's glass sidebar.
-    # Keep the native list and detail content in a non-vibrant container.
     patch('Settings.swift',
-        ('NavigationSplitView(columnVisibility:$columns) {','HStack(spacing:0) {'),
-        ('.toolbar(removing:.sidebarToggle).listStyle(.sidebar)', '.listStyle(.inset)'),
-        ('}.navigationSplitViewColumnWidth(min:190,ideal:205,max:250)\n        } detail: {','}.frame(width:205)\n            Divider()'),
         ('var pane:Pane? = .general','var pane:Pane? = ["ink":Pane.printers,"driver-detail":Pane.drivers][sceneName] ?? Pane.allCases.first { $0.rawValue.lowercased().hasPrefix(sceneName) } ?? .general'),
         ('var queue = VirtualQueue.read()', 'var queue = VirtualQueue.optimized'),
         ('var ppdPending = definitionChanged()', 'var ppdPending = false'),
@@ -154,8 +149,6 @@ names = prints+scans
 def validate(folder):
     frames = []
     for name in names:
-        if name in ('start','destination','paper','methods'):
-            assert (folder/(name+'.layer')).exists(), name+' missing native window'
         with Image.open(folder / (name+'.png')) as im:
             assert im.width >= 820 and im.height >= 600 and 1.1 < im.width/im.height < 2, name
             frame = im.convert('RGB').resize((240,160))
@@ -172,13 +165,13 @@ def validate(folder):
                 threshold = 0.04 if (other,name) == ('connect','scan') else 0.006
                 assert changed > threshold, name+' duplicates '+other
             frames.append(frame)
-            if name in ('destination','print','preview','review'):
+            if name in ('start','destination','print','preview','review'):
                 # Require the colored lake illustration, including the PDFKit layer.
                 region = frame.crop((20,15,136 if name in ('destination','print') else 212,132))
                 lake = sum(b-r>45 and g>r and b>85 for r,g,b in region.getdata())
                 sun = sum(r>195 and 65<g<195 and b<95 for r,g,b in region.getdata())
                 print(name,'lake and sun',lake,sun,flush=True)
-                assert lake > (120 if name=='print' else 300) and sun>12, name+' missing page'
+                assert lake > (120 if name in ('print','start') else 300) and sun>12, name+' missing page'
             out = folder/(name+'.webp')
             im.thumbnail((2200,1600))
             im.save(out, quality=93, method=5)

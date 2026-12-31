@@ -42,7 +42,7 @@ enum StudioShots {
         return pdf
     }
 
-    static func save(_ window:NSWindow,_ name:String) {
+    static func fit(_ window:NSWindow) {
         guard let view = window.contentView?.superview, window.isVisible else { exit(2) }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
@@ -52,7 +52,6 @@ enum StudioShots {
                 child.subviews.forEach { prepare($0) }
                 return
             }
-            print(name,"viewport",pdf.bounds)
             if let first = pdf.document?.page(at:0) {
                 let box = first.bounds(for:pdf.displayBox)
                 pdf.autoScales = false
@@ -61,10 +60,13 @@ enum StudioShots {
                 pdf.layoutDocumentView()
             }
         }
-        if name != "start" { prepare(view) }
+        prepare(view)
         view.displayIfNeeded()
-        // Allow the transient PDF page indicator and scroll bars to fade.
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:["destination","routes","print","paper","advanced"].contains(name) ? 2.3 : 0.25))
+    }
+
+    static func save(_ window:NSWindow,_ name:String) {
+        guard window.isVisible else { exit(2) }
+        window.displayIfNeeded()
         let folder = URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
         // On macOS 26, screencapture -l includes the owning window when
         // targeting its sheet or popover. Capture this group exactly once.

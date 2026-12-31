@@ -101,8 +101,11 @@ if sceneName == "start" {
     let panel = app.beginJob()
     app.show(document,document.dataRepresentation()!,in:panel,discovery:Task { sampleDevices },times:PreviewTimes())
     DispatchQueue.main.asyncAfter(deadline:.now()+2.1) {
-        StudioShots.save(panel,sceneName)
-        exit(0)
+        StudioShots.fit(panel)
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.4) {
+            StudioShots.save(panel,sceneName)
+            exit(0)
+        }
     }
 } else {
     try? StyleLibrary.shared.data.insert("Double-sided notes",PrintStyle(Format(),duplex:true))
@@ -117,6 +120,7 @@ if sceneName == "start" {
 '''))
     patch('Updater.swift',('queueStatus = await Task.detached { !installed() ? "Not installed" : needsUpdate() ? "Update in General" : "Current" }.value','queueStatus = "Current"'))
     patch('Settings.swift',
+        ('Form { content }.formStyle(.grouped)', 'Form { content }.formStyle(.grouped).defaultScrollAnchor(sceneName == "general" ? .bottom : .top)'),
         ('var pane:Pane? = .general','var pane:Pane? = ["ink":Pane.printers,"driver-detail":Pane.drivers][sceneName] ?? Pane.allCases.first { $0.rawValue.lowercased().hasPrefix(sceneName) } ?? .general'),
         ('var queue = VirtualQueue.read()', 'var queue = VirtualQueue.optimized'),
         ('var ppdPending = definitionChanged()', 'var ppdPending = false'),
@@ -134,11 +138,12 @@ if sceneName == "start" {
         ('@State private var label = ""','@State private var label = "Studio Printer"'),
         ('.task(id:refreshID) {','.task(id:refreshID) { waiting = false; if !sceneName.isEmpty { return }'))
     patch('PrintDialog.swift',
-        ('@State var format = Format.preferred()', '''@State var format:Format = {
-        var settings = Format.preferred()
-        if sceneName == "advanced" { settings.perSheet = 2 }
-        return settings
-    }()'''),
+        ('.onChange(of:format.paper)', '''.onAppear {
+            if sceneName == "advanced" {
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { format.perSheet = 2 }
+            }
+        }
+        .onChange(of:format.paper)'''),
         ('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
         ('}.padding(4)\n                }\n                Divider()', '}.padding(4)\n                }.defaultScrollAnchor(sceneName == "advanced" ? .bottom : .top)\n                Divider()'),
         ('.popover(isPresented:$showing)', '''.onAppear {
@@ -195,7 +200,7 @@ def run(folder):
     # Reuse the production source lists and headers. Never launch or modify the signed archive.
     commands = [line for line in Path('build.sh').read_text().splitlines() if line.strip().startswith('swiftc ')]
     assert len(commands)==2
-    def capture(line):
+    def compile_bundle(line):
         scan = 'SimpleScan.swift' in line
         app = 'SimpleScan' if scan else 'SimplePrint'
         original = Path('SimplePrint.app')
@@ -217,6 +222,12 @@ def run(folder):
         stage(args,folder,scan)
         subprocess.run(args+['-j','3','-D','STUDIO_SHOTS','tests/StudioShots.swift','-o',binary],check=True)
         subprocess.run(['codesign','--force','--sign','-',bundle],check=True)
+        return binary,scan
+    # Compile concurrently, then give each app exclusive foreground focus.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        bundles = list(pool.map(compile_bundle,commands))
+    for binary,scan in bundles:
         for mode in (['connect','methods','crop','scan'] if scan else prints):
             flags = ['--window-test'] if scan else (['--edit'] if mode=='print' else [])
             print("Starting",mode,flush=True)
@@ -230,9 +241,7 @@ def run(folder):
                     proc.kill()
                     raise
                 if code: raise subprocess.CalledProcessError(code,proc.args)
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(capture,commands))
+
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:

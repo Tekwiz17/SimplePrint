@@ -233,6 +233,60 @@ struct PaperPicker:View {
     }
 }
 
+// Read the selected queue once at submission. Keep color out of the
+// editable driver menu so there is only one source of truth per job.
+struct JobDriver {
+    let options:[DeviceOption]
+    private let report:String
+
+    init(queue:String) {
+        self.init(report:(try? run("/usr/bin/lpoptions",["-p",queue,"-l"])) ?? "")
+    }
+    init(report:String) {
+        self.report = report
+        options = DeviceOption.parse(report)
+    }
+
+    func colorArguments(mono:Bool) -> [String] {
+        let color = ["rgb","srgb","color","fullcolor","cmyk","adobergb","devicergb","rgba","colorprint","printascolor"]
+        let gray = ["gray","grey","grayscale","greyscale","mono","monochrome","black","blackonly","blackandwhite","k","grayscaleprint","printasgrayscale"]
+        var args = ["-o",mono ? "print-color-mode=monochrome" : "print-color-mode=color"]
+        var seen = Set<String>()
+        for line in report.split(separator:"\n") {
+            guard let colon = line.range(of:": ")?.lowerBound ?? line.firstIndex(of:":"),
+                  let raw = line[..<colon].split(separator:"/").first else { continue }
+            let key = raw.trimmingCharacters(in:.whitespaces)
+            let id = key.lowercased()
+            let candidates:[String]
+            switch id {
+            case "epij_ink_": candidates = mono ? ["0","mono"] : ["1","color"]
+            case "cnijgrayscale","hppjlcolorasgray","grayscale","printasgrayscale","blackonly":
+                candidates = mono ? ["1","true","yes","on"] : ["0","false","no","off"]
+            case "colormodel","colormode","ink","brmonocolor","cncolormode","hpcolormode","xroutputcolor","selectcolor","outputmode","brprintquality":
+                candidates = mono ? gray : color
+            default: continue
+            }
+            let values = line[line.index(after:colon)...].split(whereSeparator:{$0.isWhitespace}).map {
+                String($0.dropFirst($0.first == "*" ? 1 : 0))
+            }
+            // Only use dual-purpose keys when they actually select ink or color.
+            if ["ink","brprintquality","outputmode"].contains(id) {
+                let choices = Set(values.map { $0.lowercased() })
+                guard !choices.isDisjoint(with:gray), !choices.isDisjoint(with:color) else { continue }
+            }
+            guard seen.insert(id).inserted else { continue }
+            for candidate in candidates {
+                if let match = values.first(where:{$0.lowercased() == candidate}) {
+                    args += ["-o",key+"="+match]
+                    break
+                }
+            }
+        }
+        if report.isEmpty { args += ["-o",mono ? "ColorModel=Gray" : "ColorModel=RGB"] }
+        return args
+    }
+}
+
 struct DeviceOption:Identifiable {
     let id:String
     let title:String

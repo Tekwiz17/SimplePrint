@@ -1,5 +1,2 @@
-- Skip a thumbnail and Pages shows the remaining page numbers. Undo and redo update the range too.
-- Type a scale like 85% or use the slider. Fit returns to 100%.
-- See the available paper tray even on single-tray printers. Printer default means the driver chooses.
-- Tell same-name printers apart when assigning presets and keep the standby preview out of window cycling.
-- See the page count in SimpleScan’s Review switch and a clearer text recognition option when saving a PDF.
+- Fixed a printing issue where a saved grayscale setting could override Color on Epson and other supported drivers.
+- Print, Quick Print and the test page now use the selected printer’s reported color options without changing system defaults.

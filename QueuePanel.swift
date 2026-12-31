@@ -172,8 +172,9 @@ struct QueuePanel:View {
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                     try TestSheet.make(size).write(to:url,options:.withoutOverwriting)
                     defer { try? FileManager.default.removeItem(at:url) }
-                    let token = try PaperStock.media(size,(try? DeviceOption.read(id)) ?? [])
-                    try run("/usr/bin/lp",["-d",id,"-n","1","-t","SimplePrint test","-o","media="+token,"-o","sides=one-sided","-o","print-color-mode=color",url.path])
+                    let driver = JobDriver(queue:id)
+                    let token = try PaperStock.media(size,driver.options)
+                    try run("/usr/bin/lp",["-d",id,"-n","1","-t","SimplePrint test","-o","media="+token,"-o","sides=one-sided"] + driver.colorArguments(mono:p.monoOnly) + [url.path])
                 }
                 DispatchQueue.main.async { message = job == nil ? "Test page submitted." : "Queue updated."; busy = false; revision = UUID() }
             } catch {

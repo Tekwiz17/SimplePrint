@@ -842,9 +842,7 @@ struct Job: View {
         let quality = chosen.quality
         let input = bytes
         let rememberJob = UserDefaults.standard.bool(forKey:"remember")
-        var args = ["-d",queue,"-n",String(copies),"-o","sides="+duplex,
-                    "-o","print-color-mode="+(format.mono ? "monochrome" : "color"),
-                    "-o","ColorModel="+(format.mono ? "Gray" : "RGB")]
+        var args = ["-d",queue,"-n",String(copies),"-o","sides="+duplex]
         if quality != 0 { args += ["-o","print-quality="+String(quality)] }
         if copies > 1 { args += ["-o",collate ? "Collate=True" : "Collate=False"] }
         let selectedOptions = quick == nil ? selections : [:]
@@ -857,13 +855,14 @@ struct Job: View {
                 if quick != nil {
                     data = try quickPrintPDF(input,format:format)
                 } else { data = existing }
-                let driver = (try? DeviceOption.read(queue)) ?? []
+                let jobDriver = JobDriver(queue:queue)
+                let driver = jobDriver.options
                 let media = try PaperStock.media(format.paper,driver)
                 let additional = ["-o","media="+media] + (try DeviceOption.arguments(selectedOptions,from:driver))
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
                 try data.write(to:file,options:.withoutOverwriting)
                 defer { try? FileManager.default.removeItem(at:file) }
-                try run("/usr/bin/lp",arguments+additional+[file.path])
+                try run("/usr/bin/lp",arguments + additional + jobDriver.colorArguments(mono:format.mono) + [file.path])
                 DispatchQueue.main.async {
                     if rememberJob && UserDefaults.standard.bool(forKey:"remember") { library.data.recent[queue] = chosen }
                     close()

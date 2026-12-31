@@ -367,6 +367,16 @@ if CommandLine.arguments.contains("--test") {
     checkTest(black.levels.map(\.value) == [nil,12,nil] && black.low)
     let constrained = black.supported(PrintStyle(Format(),duplex:true))
     checkTest(constrained.mono && !constrained.duplex)
+    let inkDriver = JobDriver(report:"EPIJ_Ink_/Ink: *0 1\nColorModel/Color: *Gray sRGB\nInputSlot/Tray: *Auto Rear")
+    checkTest(inkDriver.colorArguments(mono:false) == ["-o","print-color-mode=color","-o","EPIJ_Ink_=1","-o","ColorModel=sRGB"])
+    checkTest(inkDriver.colorArguments(mono:true).contains("EPIJ_Ink_=0"))
+    checkTest(inkDriver.options.count == 1)
+    for (line,expected) in [("Ink/Ink: *MONO COLOR","Ink=COLOR"),("CNIJGrayScale/Gray: *1 0","CNIJGrayScale=0"),("HPColorMode: *GrayscalePrint ColorPrint","HPColorMode=ColorPrint"),("BRMonoColor: *Mono FullColor","BRMonoColor=FullColor"),("ColorModel: *Gray CMYK","ColorModel=CMYK")] {
+        checkTest(JobDriver(report:line).colorArguments(mono:false).contains(expected))
+    }
+    checkTest(JobDriver(report:"ColorModel: *Gray\nInk: *Photo Matte").colorArguments(mono:false) == ["-o","print-color-mode=color"])
+    checkTest(JobDriver(report:"").colorArguments(mono:true).contains("ColorModel=Gray"))
+    print("Per-job driver color overrides passed")
     var plan = Format()
     plan.edits.move(1,to:0,count:2)
     checkTest(plan.selection(doc) == [1,0])

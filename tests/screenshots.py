@@ -45,9 +45,11 @@ struct SimpleScan:App {'''),
             ('StudioShots.save(window,"preview")','''if StudioShots.mode == "crop" { StudioShots.save(window,"crop"); exit(0) }
                         StudioShots.save(window,"preview")'''),
             ('                #else\n                DispatchQueue.main.asyncAfter(deadline:.now()+1.2)', '                    }\n                #else\n                DispatchQueue.main.asyncAfter(deadline:.now()+1.2)'))
-        patch('NetworkPanel.swift',('@State private var cropping = false','@State private var cropping = StudioShots.mode == "crop"'))
+        patch('NetworkPanel.swift',
+            ('profile != nil || vendor != nil','!["connect","methods"].contains(StudioShots.mode) && (profile != nil || vendor != nil)'),
+            ('@State private var cropping = false','@State private var cropping = StudioShots.mode == "crop"'))
         patch('ScanDesk.swift',
-            ('direct.connected || model.device != nil','!["connect","methods"].contains(StudioShots.mode) && (direct.connected || model.device != nil)'),
+            ('.disabled(testing)', ''),
             ('{ catalog.choices(model,direct) }','''{
         if let profile = direct.profile {
             return [ScannerChoice(id:profile.link.id,title:direct.displayName,detail:"SimplePrint · AirScan",route:.direct(profile))]
@@ -87,7 +89,13 @@ if ["destination","routes","print","advanced","paper"].contains(sceneName) {
     }
 }
 '''))
+    patch('Updater.swift',('queueStatus = await Task.detached { !installed() ? "Not installed" : needsUpdate() ? "Update in General" : "Current" }.value','queueStatus = "Current"'))
+    # AppKit bitmap caching skips the system split view's glass sidebar.
+    # Keep the native list and detail content in a non-vibrant container.
     patch('Settings.swift',
+        ('NavigationSplitView(columnVisibility:$columns) {','HStack(spacing:0) {'),
+        ('.toolbar(removing:.sidebarToggle).listStyle(.sidebar)', '.listStyle(.inset)'),
+        ('}.navigationSplitViewColumnWidth(min:190,ideal:205,max:250)\n        } detail: {','}.frame(width:205)\n            Divider()'),
         ('var pane:Pane? = .general','var pane:Pane? = ["ink":Pane.printers,"driver-detail":Pane.drivers][sceneName] ?? Pane.allCases.first { $0.rawValue.lowercased().hasPrefix(sceneName) } ?? .general'),
         ('var queue = VirtualQueue.read()', 'var queue = VirtualQueue.optimized'),
         ('var ppdPending = definitionChanged()', 'var ppdPending = false'),
@@ -126,12 +134,16 @@ def validate(folder):
             frame = im.convert('RGB').resize((240,160))
             print(name,ImageStat.Stat(frame).stddev,flush=True)
             assert max(ImageStat.Stat(frame).stddev)>12, name+' empty'
-            for previous in frames:
+            if name in prints[prints.index('general'):]:
+                sidebar = frame.crop((6,12,49,115)).convert('L')
+                assert sum(sidebar.histogram()[:190]) > 40, name+' missing sidebar'
+            for other,previous in zip(names,frames):
                 diff = ImageChops.difference(frame,previous).convert('L')
                 changed = sum(diff.histogram()[20:]) / (diff.width*diff.height)
                 print(name,'changed area',round(changed,4),flush=True)
                 # Page controls change a localized area of the window.
-                assert changed > 0.006, name+' duplicate'
+                threshold = 0.04 if (other,name) == ('connect','scan') else 0.006
+                assert changed > threshold, name+' duplicates '+other
             frames.append(frame)
             if name in ('destination','print','preview','review'):
                 # Require the colored lake illustration, including the PDFKit layer.

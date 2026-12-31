@@ -63,7 +63,8 @@ enum StudioShots {
         }
         if name != "start" { prepare(view) }
         view.displayIfNeeded()
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.25))
+        // Allow the transient PDF page indicator and scroll bars to fade.
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:["destination","routes","print","paper","advanced"].contains(name) ? 2.3 : 0.25))
         let folder = URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
         // On macOS 26, screencapture -l includes the owning window when
         // targeting its sheet or popover. Capture this group exactly once.

@@ -58,7 +58,7 @@ struct SimpleScan:App {'''),
     }'''),
             ('.sheet(isPresented:$manual) {','''.onAppear {
             if StudioShots.mode == "methods" {
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.7) { manual = true }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.7) { direct.address = "studio.local"; manual = true }
             }
         }
         .sheet(isPresented:$manual) {'''),
@@ -108,7 +108,7 @@ if sceneName == "start" {
     try? StyleLibrary.shared.data.insert("Double-sided notes",PrintStyle(Format(),duplex:true))
     NSApp.applicationIconImage = NSImage(contentsOf:Bundle.main.url(forResource:"AppIcon",withExtension:"icns")!)
     app.settings()
-    app.prefs!.setContentSize(NSSize(width:940,height:704))
+    app.prefs!.setContentSize(NSSize(width:940,height:744))
     DispatchQueue.main.asyncAfter(deadline:.now()+2.1) {
         StudioShots.save(app.prefs!,sceneName)
         exit(0)
@@ -128,8 +128,18 @@ if sceneName == "start" {
             if sceneName == "driver-detail" { driverStore.selected = studio.driverRecord ?? DriverRecord.catalog.first }
             if !sceneName.isEmpty { return }
             while'''))
-    patch('PrinterWizard.swift',('.task(id:refreshID) {','.task(id:refreshID) { waiting = false; if !sceneName.isEmpty { return }'))
-    patch('PrintDialog.swift',('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
+    patch('VendorInstaller.swift',('@State private var expanded = false','@State private var expanded = sceneName == "driver-detail"'))
+    patch('PrinterWizard.swift',
+        ('@State private var address = ""','@State private var address = "studio.local"'),
+        ('@State private var label = ""','@State private var label = "Studio Printer"'),
+        ('.task(id:refreshID) {','.task(id:refreshID) { waiting = false; if !sceneName.isEmpty { return }'))
+    patch('PrintDialog.swift',
+        ('@State var format = Format.preferred()', '''@State var format:Format = {
+        var settings = Format.preferred()
+        if sceneName == "advanced" { settings.perSheet = 2 }
+        return settings
+    }()'''),
+        ('@State var expanded = false','@State var expanded = ["advanced","paper"].contains(sceneName)'),
         ('}.padding(4)\n                }\n                Divider()', '}.padding(4)\n                }.defaultScrollAnchor(sceneName == "advanced" ? .bottom : .top)\n                Divider()'),
         ('.popover(isPresented:$showing)', '''.onAppear {
                     if sceneName == "destination" {

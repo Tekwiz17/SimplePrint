@@ -175,12 +175,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
         if printing {
             DispatchQueue.main.asyncAfter(deadline:.now()+6) {
-                if installed() && needsUpdate() { try? updateQueue(allowPrompt:false) }
+                try? updateQueue(allowPrompt:false)
             }
             return
         }
         let exists = installed()
-        if exists && needsUpdate() {
+        if exists {
             do { try updateQueue(allowPrompt:!login) }
             catch { NSLog("SimplePrint printer update pending") }
         }
@@ -282,6 +282,20 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--verify-upd
     exit(0)
 }
 if CommandLine.arguments.contains("--test") {
+    let legacyQueue = VirtualQueue("device for SimplePrint: " + legacyURI + "\n")
+    let currentQueue = VirtualQueue("SimplePrint : " + uri + "\n")
+    checkTest(uri == "socket://127.0.0.1:49371/?waiteof=false&snmp=false")
+    checkTest(legacyQueue == .legacy && currentQueue == .optimized)
+    let migration = ["-p","SimplePrint","-v",uri]
+    checkTest(legacyQueue.changes(definitionPath:nil) == migration)
+    checkTest(currentQueue.changes(definitionPath:nil) == nil)
+    for state in [legacyQueue,currentQueue] {
+        checkTest(state.changes(definitionPath:"test.ppd") == migration + ["-P","test.ppd"])
+    }
+    for address in ["","ipp://printer.local",uri+"&other=true","socket://127.0.0.1:49372/?waiteof=false"] {
+        checkTest(VirtualQueue(address).changes(definitionPath:"test.ppd") == nil)
+    }
+    print("Virtual queue migration and repeat update tests passed")
     let usb = Printer(id:"EPSON_ET_2850_Series",options:["printer-info":"Office Printer (USB)","device-uri":"usb://EPSON","printer-state":"3"],standard:true)
     let lan = Printer(id:"Office_Printer",options:["printer-info":"Office Printer (WIRELESS)","device-uri":"dnssd://EPSON","printer-state-reasons":"marker-supply-low-warning"],standard:false)
     func checkTest(_ condition:Bool,line:Int = #line) {

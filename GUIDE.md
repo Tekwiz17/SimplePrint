@@ -139,7 +139,7 @@ Find Edges tries document detection first, then looks for a rectangular outline.
 
 Open the updated SimplePrint once while signed in. It installs the LaunchAgent for an existing SimplePrint queue. New setups reserve the socket before creating the queue. Keep the app in Applications. Reopen it after moving it to update the executable path. Turning off **Open at login** does not release the socket. Use **General → Manage → Remove SimplePrint Printer** to remove both the queue and agent.
 
-The queue still uses `socket://127.0.0.1:49371/?waiteof=false`. Before reading, the receiver checks the reverse TCP endpoint and allows only root, UID 26 or your user ID. A system restriction or very short-lived connection can prevent identification. In that case the job is dropped and CUPS may already have reported it as sent. Confirm the preview appears. Other processes under allowed accounts can still submit jobs, and CUPS may spool documents to disk.
+The virtual queue uses `socket://127.0.0.1:49371/?waiteof=false&snmp=false`. Before reading, the receiver checks the reverse TCP endpoint and allows only root, UID 26 or your user ID. A system restriction or very short-lived connection can prevent identification. In that case the job is dropped and CUPS may already have reported it as sent. Confirm the preview appears. Other processes under allowed accounts can still submit jobs, and CUPS may spool documents to disk.
 
 ### Print receiver unavailable
 
@@ -153,6 +153,10 @@ Open SimplePrint again for Settings. If the preview never opens, check that the 
 ## Updating
 
 For direct installations, choose Settings → Updates → Check Now. Install & Restart requires a writable app folder. Close print panels first. The updater checks the GitHub asset SHA-256, app identifier, version and ad-hoc signature. It trusts the GitHub repository and does not independently authenticate the publisher. The updater stages the replacement beside the installed app and removes the temporary rollback data after the swap. It does not keep a backup app. Legacy updater copies are cleaned up once they are no longer running. Enable daily background checks to see a banner in Settings. On launch SimplePrint checks the bundled printer definition and refreshes its existing queue in place when needed. If approval is required, reopen Settings and use Update printer definition. macOS may cache the icon.
+
+## Faster print handoff
+
+SimplePrint skips the SNMP status check on its local virtual printer. Existing installations upgrade on launch. If approval is needed after a background update, open Settings → General → Manage → Update virtual printer. Check Settings → Diagnostics → Print handoff for **Optimized**. This confirms the queue configuration. Actual timing varies by Mac and document.
 
 ## Startup timing
 

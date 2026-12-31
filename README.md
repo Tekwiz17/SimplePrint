@@ -74,13 +74,19 @@ The virtual printer is a system-wide CUPS queue. [Settings.swift](Settings.swift
 These are the Terminal equivalents for the standard installation path. **The app runs setup for you.** Don’t run setup over an unrelated queue named SimplePrint.
 
 ```sh
-sudo /usr/sbin/lpadmin -p SimplePrint -E -D SimplePrint -v 'socket://127.0.0.1:49371/?waiteof=false' -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd' -o printer-is-shared=false
+sudo /usr/sbin/lpadmin -p SimplePrint -E -D SimplePrint -v 'socket://127.0.0.1:49371/?waiteof=false&snmp=false' -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd' -o printer-is-shared=false
 ```
 
-When the bundled printer definition changes, SimplePrint first tries updating without elevation. If necessary it requests approval for the equivalent of this command.
+SimplePrint upgrades its original virtual queue automatically. It skips the status query for the local receiver. Physical printer status and ink reporting stay unchanged. If macOS requires approval, the app requests it during setup or a foreground update.
 
 ```sh
-sudo /usr/sbin/lpadmin -p SimplePrint -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd'
+sudo /usr/sbin/lpadmin -p SimplePrint -v 'socket://127.0.0.1:49371/?waiteof=false&snmp=false'
+```
+
+When the bundled printer definition changes, the update also includes the definition file.
+
+```sh
+sudo /usr/sbin/lpadmin -p SimplePrint -v 'socket://127.0.0.1:49371/?waiteof=false&snmp=false' -P '/Applications/SimplePrint.app/Contents/Resources/SimplePrint.ppd'
 ```
 
 </details>

@@ -5,7 +5,31 @@ import PDFKit
 import Network
 import ServiceManagement
 
-let uri = "socket://127.0.0.1:49371/?waiteof=false"
+let legacyURI = "socket://127.0.0.1:49371/?waiteof=false"
+let uri = legacyURI + "&snmp=false"
+
+enum VirtualQueue {
+    case legacy, optimized, unmanaged
+
+    init(_ report:String) {
+        // lpstat's prefix is localized. Match the entire device URI, never a substring.
+        let fields = report.split(whereSeparator:{ $0.isWhitespace })
+        switch fields.last.map(String.init) ?? "" {
+        case legacyURI: self = .legacy
+        case uri, "socket://127.0.0.1:49371/?snmp=false&waiteof=false": self = .optimized
+        default: self = .unmanaged
+        }
+    }
+    static func read() -> Self {
+        Self((try? run("/usr/bin/lpstat",["-v","SimplePrint"])) ?? "")
+    }
+    func changes(definitionPath:String?) -> [String]? {
+        guard self != .unmanaged, self == .legacy || definitionPath != nil else { return nil }
+        var args = ["-p","SimplePrint","-v",uri]
+        if let path = definitionPath { args += ["-P",path] }
+        return args
+    }
+}
 struct Failure: LocalizedError {
     let message: String
     var errorDescription: String? { message }
@@ -54,7 +78,7 @@ extension Printer {
 }
 
 func installed() -> Bool {
-    ((try? run("/usr/bin/lpstat",["-v","SimplePrint"])) ?? "").contains(uri)
+    VirtualQueue.read() != .unmanaged
 }
 func administer(_ args:[String]) throws {
             let command = (["/usr/sbin/lpadmin"]+args).map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
@@ -65,24 +89,31 @@ func definition() -> Data? {
     guard let url = Bundle.main.url(forResource:"SimplePrint",withExtension:"ppd") else { return nil }
     return try? Data(contentsOf:url)
 }
-func needsUpdate() -> Bool {
+func definitionChanged() -> Bool {
     guard let data = definition() else { return false }
     return UserDefaults.standard.data(forKey:"installedDefinition") != data
 }
+func needsUpdate() -> Bool {
+    VirtualQueue.read() == .legacy || definitionChanged()
+}
 func updateQueue(allowPrompt:Bool) throws {
-    guard needsUpdate(), installed(), let path = Bundle.main.path(forResource:"SimplePrint",ofType:"ppd") else { return }
-    let args = ["-p","SimplePrint","-P",path]
+    let path = definitionChanged() ? Bundle.main.path(forResource:"SimplePrint",ofType:"ppd") : nil
+    guard let args = VirtualQueue.read().changes(definitionPath:path) else { return }
     do { try run("/usr/sbin/lpadmin",args) }
     catch {
-        guard allowPrompt, installed() else { throw error }
+        guard allowPrompt, VirtualQueue.read().changes(definitionPath:path) == args else { throw error }
         try administer(args)
     }
-    if installed() { UserDefaults.standard.set(definition(),forKey:"installedDefinition") }
+    guard VirtualQueue.read() == .optimized else {
+        throw Failure("Couldn’t verify the virtual printer update. Refresh Diagnostics and try again.")
+    }
+    if path != nil { UserDefaults.standard.set(definition(),forKey:"installedDefinition") }
 }
 
 struct PrinterSnapshot {
     let devices = livePrinters()
-    let active = installed()
+    let queue = VirtualQueue.read()
+    var active:Bool { queue != .unmanaged }
     let jobs:[String:Int]
     init() {
         var totals = [String:Int]()

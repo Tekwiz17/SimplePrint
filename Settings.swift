@@ -23,13 +23,15 @@ enum Pane:String,CaseIterable {
 struct SettingsPane:View {
     @ObservedObject private var updates = UpdateCenter.shared
     @StateObject private var driverStore = DriverStore()
-    @State var pending = needsUpdate()
+    @State private var queue = VirtualQueue.read()
+    private var pending:Bool { queue == .legacy || ppdPending }
+    @State private var ppdPending = definitionChanged()
     @AppStorage("printer") var name = ""
     @AppStorage("mono") var mono = false
     @AppStorage("paper") var paper = "Letter"
     @AppStorage("duplex") var duplex = false
     @AppStorage("remember") var remember = false
-    @State var active = installed()
+    private var active:Bool { queue != .unmanaged }
     @AppStorage("instantPreview") private var instantPreview = true
     @ObservedObject private var stats = PreviewStats.shared
     @State var login = SMAppService.mainApp.status == .enabled
@@ -132,8 +134,8 @@ struct SettingsPane:View {
                        device.rememberedPeer([]) == nil { device.rememberPair(usb); usb.rememberPair(device) }
                 }
                 count = snapshot.jobs
-                active = snapshot.active
-                pending = needsUpdate()
+                queue = snapshot.queue
+                ppdPending = definitionChanged()
                 loading = false
                 refreshed = Date()
                 try? await Task.sleep(nanoseconds:5_000_000_000)
@@ -202,7 +204,10 @@ struct SettingsPane:View {
                         catch { note = error.localizedDescription }
                     }
                 }
-                if active { LabeledContent("Printer definition",value:pending ? "Update available" : "Current") }
+                if active {
+                    LabeledContent("Print handoff",value:queue == .optimized ? "Optimized" : "Update available")
+                    LabeledContent("Printer definition",value:ppdPending ? "Update available" : "Current")
+                }
                 Button("Manage in General") { pane = .general }
             }
             if let t = stats.last {
@@ -261,8 +266,8 @@ struct SettingsPane:View {
             if active {
                 DisclosureGroup(pending ? "Manage · Update available" : "Manage") {
                     if pending {
-                        Button("Update printer definition") {
-                            do { try updateQueue(allowPrompt:true); pending = needsUpdate(); note = "" }
+                        Button("Update virtual printer") {
+                            do { try updateQueue(allowPrompt:true); queue = VirtualQueue.read(); ppdPending = definitionChanged(); note = "" }
                             catch { note = error.localizedDescription }
                         }
                     }
@@ -432,7 +437,7 @@ struct SettingsPane:View {
             if !active, (try? run("/usr/bin/lpstat",["-v","SimplePrint"])) != nil {
                 throw Failure("Another printer already uses this name.")
             }
-            guard active == installed() else { active = installed(); return }
+            guard active == installed() else { queue = VirtualQueue.read(); return }
             let args = active ? ["-x","SimplePrint"] : ["-p","SimplePrint","-E","-D","SimplePrint","-v",uri,"-P",path,"-o","printer-is-shared=false"]
             let removingQueue = active
             if !removingQueue {
@@ -445,12 +450,12 @@ struct SettingsPane:View {
                 throw error
             }
             UserDefaults.standard.set(active ? nil : definition(),forKey:"installedDefinition")
-            active = installed()
+            queue = VirtualQueue.read()
             if removingQueue && !active {
                 app.listener = nil
                 try PrintSocket.remove()
             }
-            pending = needsUpdate()
+            ppdPending = definitionChanged()
             note = ""
         } catch { note = error.localizedDescription }
     }

@@ -1,4 +1,3 @@
-- SimplePrint starts finding printers while your PDF arrives and checks the PDF off the main thread.
-- Print launches open the receiver before maintenance checks.
-- Instant Preview keeps an empty window ready for one minute. Turn it off in General to save memory.
-- Diagnostics shows how long the last preview took to open.
+- SimplePrint skips an unnecessary printer status check that could delay the preview by several seconds.
+- New and existing SimplePrint queues get the faster connection automatically. macOS may ask for administrator approval.
+- Check Print handoff in Diagnostics to confirm the optimization is active.

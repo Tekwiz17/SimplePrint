@@ -11,6 +11,7 @@ def validate(folder):
         with Image.open(folder / (name+'.png')) as im:
             assert im.width >= 900 and im.height >= 600 and 1.1 < im.width/im.height < 2, name
             frame = im.convert('RGB').resize((240,160))
+            print(name,ImageStat.Stat(frame).stddev,flush=True)
             assert min(ImageStat.Stat(frame).stddev)>15, name+' empty'
             for previous in frames:
                 diff = ImageChops.difference(frame,previous).convert('L')
@@ -21,7 +22,7 @@ def validate(folder):
             frames.append(frame)
             if name != 'scan':
                 # Require the colored lake illustration, including the PDFKit layer.
-                assert sum(b-r>45 and g>r and b>85 for r,g,b in frame.getdata())>350, name+' missing page'
+                assert sum(b-r>45 and g>r and b>85 for r,g,b in frame.crop((30,25,155,132)).getdata())>460, name+' missing page'
             out = folder/(name+'.webp')
             im.thumbnail((2200,1600))
             im.save(out, quality=93, method=5)

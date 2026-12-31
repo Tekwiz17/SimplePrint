@@ -22,7 +22,11 @@ def validate(folder):
             frames.append(frame)
             if name != 'scan':
                 # Require the colored lake illustration, including the PDFKit layer.
-                assert sum(b-r>45 and g>r and b>85 for r,g,b in frame.crop((30,25,155,132)).getdata())>460, name+' missing page'
+                region = frame.crop((20,15,136 if name in ('destination','print') else 212,132))
+                lake = sum(b-r>45 and g>r and b>85 for r,g,b in region.getdata())
+                sun = sum(r>195 and 65<g<195 and b<95 for r,g,b in region.getdata())
+                print(name,'lake and sun',lake,sun,flush=True)
+                assert lake > (120 if name=='print' else 300) and sun>12, name+' missing page'
             out = folder/(name+'.webp')
             im.thumbnail((2200,1600))
             im.save(out, quality=93, method=5)

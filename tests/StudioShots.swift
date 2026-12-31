@@ -55,6 +55,13 @@ enum StudioShots {
                 return
             }
             print(name,"viewport",pdf.bounds)
+            if let first = pdf.document?.page(at:0) {
+                let box = first.bounds(for:pdf.displayBox)
+                pdf.autoScales = false
+                pdf.scaleFactor = min((pdf.bounds.width-36)/box.width,(pdf.bounds.height-36)/box.height)
+                pdf.go(to:first)
+                pdf.layoutDocumentView()
+            }
             for page in pdf.visiblePages {
                 let rect = pdf.convert(page.bounds(for:pdf.displayBox),from:page)
                 guard rect.intersects(pdf.visibleRect),rect.width>10,rect.height>10 else { continue }

@@ -38,6 +38,9 @@ lipo -create print-arm64 print-x86_64 -output "$app/Contents/MacOS/SimplePrint"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/SimplePrint" --test
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  "$app/Contents/MacOS/SimplePrint" --preview-test
+fi
 ditto -c -k --keepParent "$app" SimplePrint.zip
 "$app/Contents/MacOS/SimplePrint" --verify-update SimplePrint.zip
 probe=$(mktemp -d)

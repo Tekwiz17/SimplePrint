@@ -156,7 +156,11 @@ For direct installations, choose Settings → Updates → Check Now. Install & R
 
 ## Startup timing
 
-SimplePrint prepares a spare window in memory and reuses incoming PDFs for unchanged jobs whose unrotated pages exactly match the selected paper dimensions and orientation. Search Console for “SimplePrint connection to panel” to see the interval from the local connection to showing the window. This excludes time in the originating app and CUPS before the connection, and the remaining preview work.
+Settings → General → **Instant Preview** keeps one empty window ready for 60 seconds after normal launch or closing a job. Turn it off to skip prewarming. The receiver still works on demand. Closing a preview detaches its document view.
+
+After a job opens, Settings → Diagnostics → **Last print preview** shows elapsed milliseconds since the app received the authenticated connection. The window can open while data is arriving. Preview ready means the PDF view appeared, which can precede the last pixel being drawn. Times overlap. Only the latest timings stay in memory.
+
+For earlier stages, search Console for “SimplePrint receiver” to see peer verification and handoff time, including any wait for the app to launch. Neither reading includes time spent preparing a job before the receiver accepts it. Measure click-to-preview separately with a screen recording.
 
 ## Build
 

@@ -30,6 +30,8 @@ struct SettingsPane:View {
     @AppStorage("duplex") var duplex = false
     @AppStorage("remember") var remember = false
     @State var active = installed()
+    @AppStorage("instantPreview") private var instantPreview = true
+    @ObservedObject private var stats = PreviewStats.shared
     @State var login = SMAppService.mainApp.status == .enabled
     @State var note = ""
     @State var pane:Pane? = .general
@@ -203,6 +205,16 @@ struct SettingsPane:View {
                 if active { LabeledContent("Printer definition",value:pending ? "Update available" : "Current") }
                 Button("Manage in General") { pane = .general }
             }
+            if let t = stats.last {
+                Section("Last print preview") {
+                    LabeledContent("Window opened",value:"\(t.panel) ms")
+                    LabeledContent("PDF received",value:"\(t.transfer) ms")
+                    LabeledContent("PDF checked",value:"\(t.parsed) ms")
+                    LabeledContent("Preview ready",value:"\(t.preview) ms")
+                    Text("Times start when the app receives the connection. They overlap and exclude earlier macOS processing.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Print queues") {
                 if list.isEmpty { inventoryRows }
                 ForEach(list) { p in
@@ -258,6 +270,12 @@ struct SettingsPane:View {
                 }
             }
         
+            Toggle("Instant Preview",isOn:$instantPreview).toggleStyle(.switch)
+                .onChange(of:instantPreview) { _,on in
+                    if on { app.warmPreview() } else { app.discardStandby() }
+                }
+            Text("Keep an empty window ready for one minute after launch or printing. No document is kept in the spare window.")
+                .font(.caption).foregroundStyle(.secondary)
             Text("The print receiver starts on demand. Open at login also starts the app for background update checks.").font(.caption).foregroundStyle(.secondary)
             Toggle("Open at login",isOn:Binding(get:{login},set:{ enabled in
                 do {

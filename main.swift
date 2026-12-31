@@ -5,10 +5,32 @@ import PDFKit
 import Network
 import ServiceManagement
 
+// Monotonic offsets only. Never retain a window, PDF, printer or file name.
+struct PreviewTimes {
+    var start = ProcessInfo.processInfo.systemUptime
+    var panel = 0
+    var transfer = 0
+    var parsed = 0
+    var preview = 0
+    func elapsed(_ now:TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
+        max(0,Int(((now-start)*1000).rounded()))
+    }
+}
+final class PreviewStats:ObservableObject {
+    static let shared = PreviewStats()
+    @Published private(set) var last:PreviewTimes?
+    func record(_ sample:PreviewTimes) {
+        guard sample.start > (last?.start ?? -1) else { return }
+        last = sample
+    }
+}
+
 final class Receiver {
     var data = Data()
     var announced = false
-    let connected = ProcessInfo.processInfo.systemUptime
+    private let clock = PreviewTimes()
+    private var shown = 0
+    private var discovery:Task<[Printer],Never>?
     var panel:NSWindow?
     let fd:Int32
     static let capacity = DispatchSemaphore(value:4)
@@ -32,20 +54,34 @@ final class Receiver {
                     }
                     return
                 }
-                data.append(contentsOf:buffer.prefix(count))
+                buffer.withUnsafeBufferPointer { data.append($0.baseAddress!,count:count) }
                 if !announced && data.starts(with:Data("%PDF-".utf8)) {
                     announced = true
-                    DispatchQueue.main.async { [self] in panel = app.beginJob() }
+                    DispatchQueue.main.async { [self] in
+                        panel = app.beginJob()
+                        shown = clock.elapsed()
+                        discovery = Task.detached(priority:.userInitiated) { livePrinters() }
+                    }
                 }
             }
             guard !data.isEmpty else { return }
+            let received = clock.elapsed()
+            // Finish validation here, then hand sole use of the PDF to the UI.
+            let document = announced ? PDFDocument(data:data) : nil
+            let valid = document.map { !$0.isLocked && $0.pageCount > 0 } ?? false
+            let parsed = clock.elapsed()
             DispatchQueue.main.async { [self] in
-                guard announced, let doc = PDFDocument(data:data), doc.pageCount > 0, !doc.isLocked else {
+                guard valid, let doc = document else {
                     panel?.close()
                     app.alert("SimplePrint needs an unlocked PDF. Check your source document.")
                     return
                 }
-                if let panel, panel.isVisible { app.show(doc,data,in:panel) }
+                guard let panel, panel.isVisible, let discovery else { return }
+                var sample = clock
+                sample.panel = shown
+                sample.transfer = received
+                sample.parsed = parsed
+                app.show(doc,data,in:panel,discovery:discovery,times:sample)
             }
         }
     }
@@ -115,10 +151,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 for copy in old { copy.terminate() }
             }
         }
-        do { try startReceiver() } catch { alert(error.localizedDescription) }
-        standby = prepareJob()
+        let printing = CommandLine.arguments.contains("--print-job")
+        do {
+            if printing {
+                // The active launch agent already owns the TCP listener.
+                listener = try JobChannel()
+            } else {
+                try startReceiver()
+            }
+        } catch { alert(error.localizedDescription) }
+        if !printing { warmPreview() }
         UpdateCenter.shared.schedule()
-        DispatchQueue.main.async { ScanHelper.refresh(open:false) }
+        DispatchQueue.main.asyncAfter(deadline:.now() + (printing ? 5 : 0)) { ScanHelper.refresh(open:false) }
         NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                event.charactersIgnoringModifiers == ",", NSApp.keyWindow !== self.prefs {
@@ -129,6 +173,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let launch = NSAppleEventManager.shared().currentAppleEvent
         let login = launch?.paramDescriptor(forKeyword:0x70726474)?.enumCodeValue == 0x6c6f6769
+        if printing {
+            DispatchQueue.main.asyncAfter(deadline:.now()+6) {
+                if installed() && needsUpdate() { try? updateQueue(allowPrompt:false) }
+            }
+            return
+        }
         let exists = installed()
         if exists && needsUpdate() {
             do { try updateQueue(allowPrompt:!login) }
@@ -166,14 +216,27 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let w = standby ?? prepareJob()
         standby = nil
         present(w)
-        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
-            guard let self, self.standby == nil else { return }
-            self.standby = self.prepareJob()
-        }
         return w
     }
-    func show(_ doc:PDFDocument,_ bytes:Data,in w:NSWindow) {
-        w.contentView = NSHostingView(rootView:Job(source:doc,bytes:bytes,close:{ [weak w] in w?.close() }))
+    func warmPreview() {
+        guard standby == nil, UserDefaults.standard.object(forKey:"instantPreview") as? Bool != false else { return }
+        let spare = prepareJob()
+        standby = spare
+        DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self,weak spare] in
+            guard let self, let spare, self.standby === spare else { return }
+            self.discardStandby()
+        }
+    }
+    func discardStandby() {
+        guard let spare = standby else { return }
+        standby = nil
+        windows.removeAll { $0 === spare }
+        spare.delegate = nil
+        spare.contentView = nil
+        spare.close()
+    }
+    func show(_ doc:PDFDocument,_ bytes:Data,in w:NSWindow,discovery:Task<[Printer],Never>,times:PreviewTimes) {
+        w.contentView = NSHostingView(rootView:Job(source:doc,bytes:bytes,discovery:discovery,times:times,close:{ [weak w] in w?.close() }))
     }
     func window(_ title:String) -> NSWindow {
         let w = NSWindow(contentRect:.zero,styleMask:[.titled,.closable],backing:.buffered,defer:false)
@@ -187,6 +250,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification:Notification) {
         guard let w = notification.object as? NSWindow else { return }
         if prefs === w { prefs = nil }
+        else if w !== standby {
+            DispatchQueue.main.async { [weak self,weak w] in
+                w?.contentView = nil
+                self?.warmPreview()
+            }
+        }
         windows.removeAll { $0 === w }
     }
     func present(_ w:NSWindow) {
@@ -307,6 +376,15 @@ if CommandLine.arguments.contains("--test") {
     writer.fill(CGRect(x:100,y:100,width:4,height:4))
     writer.endPDFPage()
     writer.closePDF()
+    var sampleTimes = PreviewTimes(start:100)
+    checkTest(sampleTimes.elapsed(100.125) == 125 && sampleTimes.elapsed(99) == 0)
+    let stats = PreviewStats()
+    sampleTimes.preview = 125
+    stats.record(sampleTimes)
+    stats.record(PreviewTimes(start:99))
+    stats.record(PreviewTimes(start:100))
+    checkTest(stats.last?.preview == 125)
+    print("Preview timing and out-of-order completion passed")
     let testDoc = PDFDocument(data:sample as Data)!
     checkTest(looksBlank(testDoc.page(at:0)!))
     checkTest(!looksBlank(testDoc.page(at:1)!))
@@ -489,6 +567,43 @@ if CommandLine.arguments.contains("--test") {
 }
 let app = App()
 let application = NSApplication.shared
+if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+    application.setActivationPolicy(.accessory)
+    application.finishLaunching()
+    let pdf = PDFDocument()
+    pdf.insert(PDFPage(),at:0)
+    guard let bytes = pdf.dataRepresentation() else { exit(1) }
+    func waitUntil(_ condition:()->Bool) {
+        let limit = Date().addingTimeInterval(15)
+        while !condition() && Date() < limit {
+            RunLoop.main.run(until:Date().addingTimeInterval(0.02))
+        }
+        if !condition() { print("Preview test timed out"); exit(1) }
+    }
+    for warm in [false,true] {
+        if warm { app.warmPreview() }
+        let spare = app.standby
+        guard (spare != nil) == warm else { exit(1) }
+        let started = ProcessInfo.processInfo.systemUptime
+        let pipe = Pipe()
+        let receiver = Receiver(dup(pipe.fileHandleForReading.fileDescriptor))
+        receiver.start()
+        pipe.fileHandleForWriting.write(bytes.prefix(5))
+        waitUntil { receiver.panel?.isVisible == true }
+        if warm && receiver.panel !== spare { exit(1) }
+        pipe.fileHandleForWriting.write(Data(bytes.dropFirst(5)))
+        pipe.fileHandleForWriting.closeFile()
+        waitUntil { (PreviewStats.shared.last?.start ?? 0) >= started }
+        let t = PreviewStats.shared.last!
+        print("Preview sample warm=\(warm) window=\(t.panel)ms ready=\(t.preview)ms")
+        receiver.panel?.close()
+        waitUntil { receiver.panel?.contentView == nil && app.standby != nil }
+        app.discardStandby()
+        guard app.windows.isEmpty else { exit(1) }
+    }
+    print("Progressive preview and idle window cleanup passed")
+    exit(0)
+}
 application.delegate = app
 application.run()
 

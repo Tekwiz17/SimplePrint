@@ -1,5 +1,4 @@
-- SimplePrint reuses matching PDFs for more paper sizes and landscape previews.
-- Offline printers refresh sooner. Missing supply readings keep their place and show a question mark.
-- SimpleScan remembers custom scanner addresses and retries a sleeping network scanner during Auto-connect.
-- WSD setup checks more advertised addresses and reuses the scanner details it finds.
-- Find Edges tries a second method when the first misses your page.
+- SimplePrint starts finding printers while your PDF arrives and checks the PDF off the main thread.
+- Print launches open the receiver before maintenance checks.
+- Instant Preview keeps an empty window ready for one minute. Turn it off in General to save memory.
+- Diagnostics shows how long the last preview took to open.

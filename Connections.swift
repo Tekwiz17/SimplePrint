@@ -188,7 +188,9 @@ enum PrintSocket {
             let job = accept(listener,nil,nil)
             if job < 0 { if errno == EINTR || errno == EAGAIN { continue }; return 1 }
             defer { close(job) }
+            let accepted = ProcessInfo.processInfo.systemUptime
             guard sp_authorized(job) != 0 else { continue }
+            let authorized = ProcessInfo.processInfo.systemUptime
             _ = fcntl(job,F_SETFD,FD_CLOEXEC)
             var channel = sp_channel(0)
             if channel < 0 {
@@ -197,14 +199,17 @@ enum PrintSocket {
                 opener.executableURL = URL(fileURLWithPath:"/usr/bin/open")
                 opener.arguments = ["-g",bundle.path,"--args","--print-job"]
                 do { try opener.run() } catch { continue }
-                for _ in 0..<100 {
-                    usleep(100000)
+                for attempt in 0..<115 {
+                    usleep(attempt < 16 ? 12500 : 100000)
                     channel = sp_channel(0)
                     if channel >= 0 { break }
                 }
             }
             if channel >= 0 {
-                _ = sp_transfer(channel,job)
+                if sp_transfer(channel,job) == 0 {
+                    let delivered = ProcessInfo.processInfo.systemUptime
+                    NSLog("SimplePrint receiver: peer check %d ms, handoff %d ms",Int((authorized-accepted)*1000),Int((delivered-authorized)*1000))
+                }
                 close(channel)
             }
         }
@@ -218,7 +223,7 @@ final class JobChannel {
         let fd = sp_channel(1)
         guard fd >= 0 else { throw Failure("Couldn’t open the private print channel.") }
         _ = fcntl(fd,F_SETFL,O_NONBLOCK)
-        source = DispatchSource.makeReadSource(fileDescriptor:fd,queue:DispatchQueue(label:"SimplePrint.accept"))
+        source = DispatchSource.makeReadSource(fileDescriptor:fd,queue:DispatchQueue(label:"SimplePrint.accept",qos:.userInitiated))
         source.setCancelHandler { close(fd) }
         source.setEventHandler {
             let client = accept(fd,nil,nil)

@@ -137,6 +137,7 @@ struct PrinterChoices:View {
 
 struct Destination: View {
     @Binding var name:String
+    let discovery:Task<[Printer],Never>
     var selection:(Printer?)->Void
     private func choose(_ p:Printer) {
         name = p.id
@@ -235,9 +236,10 @@ struct Destination: View {
     func reload() {
         guard !refreshing else { return }
         refreshing = true
-        DispatchQueue.global().async {
-            let found = livePrinters()
-            DispatchQueue.main.async {
+        let pending = loaded ? Task.detached(priority:.utility) { livePrinters() } : discovery
+        Task { @MainActor in
+            let found = await pending.value
+            do {
                 if !loaded, let initial = found.first(where:{$0.id == name}),
                    let key = initial.routeKey(found), UserDefaults.standard.string(forKey:"defaultRoute."+key) != nil {
                     name = initial.preferredRoute(found).id
@@ -436,7 +438,13 @@ struct Job: View {
             }.padding(.horizontal,14).padding(.vertical,9).glassPanel(18)
             Group {
                 if let result {
-                    Preview(doc:result).saturation(format.mono || monoOnly ? 0 : 1)
+                    Preview(doc:result)
+                        .onAppear {
+                            var sample = times
+                            sample.preview = sample.elapsed()
+                            PreviewStats.shared.record(sample)
+                        }
+                        .saturation(format.mono || monoOnly ? 0 : 1)
                         .opacity(rendered == layout ? 1 : 0.55)
                         .overlay { if rendered != layout { ProgressView().controlSize(.small) } }
                 } else if rendered != layout {
@@ -556,6 +564,8 @@ struct Job: View {
     }
     let source:PDFDocument
     let bytes:Data
+    let discovery:Task<[Printer],Never>
+    let times:PreviewTimes
     let close:()->Void
     @State private var drafts:[String:(PrintStyle,[String:String])] = [:]
     @State private var exporting = false
@@ -600,7 +610,7 @@ struct Job: View {
                 }
                 ScrollView {
                     VStack(alignment:.leading,spacing:10) {
-                        Destination(name:$name,selection:{ selected = $0 })
+                        Destination(name:$name,discovery:discovery,selection:{ selected = $0 })
                         Picker("Pages",selection:$format.parity) {
                             Text("All (\(source.pageCount))").tag(0)
                             Text("Odd pages").tag(1)

@@ -30,13 +30,16 @@ def run(folder):
     # Reuse the production source lists and headers. Never launch or modify the signed archive.
     commands = [line for line in Path('build.sh').read_text().splitlines() if line.strip().startswith('swiftc ')]
     assert len(commands)==2
-    for line in commands:
+    def capture(line):
         scan = 'SimpleScan.swift' in line
         app = 'SimpleScan' if scan else 'SimplePrint'
         original = Path('SimplePrint.app')
         if scan: original /= 'Contents/Helpers/SimpleScan.app'
         bundle = folder/(app+'.app')
         shutil.copytree(original,bundle,symlinks=True)
+        if not scan:
+            # The helper runs in its own signed staging bundle.
+            shutil.rmtree(bundle/"Contents/Helpers/SimpleScan.app")
         binary = bundle/'Contents/MacOS'/app
         binary.unlink(missing_ok=True)
         args = shlex.split(line.replace('$cpu',cpu))
@@ -46,6 +49,10 @@ def run(folder):
         subprocess.run(['codesign','--force','--sign','-',bundle],check=True)
         for flags in ([['--window-test']] if scan else [[],['--edit']]):
             subprocess.run([binary,*flags,folder],check=True,timeout=30)
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(capture,commands))
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:

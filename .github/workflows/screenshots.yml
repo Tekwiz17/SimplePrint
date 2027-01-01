@@ -72,7 +72,8 @@ jobs:
           set -euo pipefail
           version=$(awk -F '"' '/^  version /{print $2}' Casks/simpleprint.rb)
           test -n "$version"
-          brew install --cask ./Casks/simpleprint.rb
+          brew tap tekwiz17/simpleprint https://github.com/Tekwiz17/SimplePrint
+          brew install --cask tekwiz17/simpleprint/simpleprint
           app=/Applications/SimplePrint.app
           scan="$app/Contents/Helpers/SimpleScan.app"
           test -x "$app/Contents/MacOS/SimplePrint"
@@ -86,5 +87,5 @@ jobs:
           fi
           "$app/Contents/MacOS/SimplePrint" --test
           "$scan/Contents/MacOS/SimpleScan" --test
-          brew uninstall --cask simpleprint
+          brew uninstall --cask tekwiz17/simpleprint/simpleprint
           test ! -e "$app"

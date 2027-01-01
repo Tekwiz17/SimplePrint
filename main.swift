@@ -20,22 +20,26 @@ struct PreviewTimes {
 final class PreviewStats:ObservableObject {
     static let shared = PreviewStats()
     @Published private(set) var last:PreviewTimes?
-    private var pendingDiscovery:(start:TimeInterval,elapsed:Int)?
+    private var pendingDiscovery:[TimeInterval:Int] = [:]
     func record(_ sample:PreviewTimes) {
         guard sample.start > (last?.start ?? -1) else { return }
         var completed = sample
-        if pendingDiscovery?.start == sample.start {
-            completed.discovery = pendingDiscovery?.elapsed
-            pendingDiscovery = nil
+        if let elapsed = pendingDiscovery[sample.start] {
+            completed.discovery = elapsed
         }
+        pendingDiscovery = pendingDiscovery.filter { $0.key > sample.start }
         last = completed
     }
     func recordDiscovery(start:TimeInterval,elapsed:Int) {
         if var completed = last, completed.start == start {
             completed.discovery = elapsed
             last = completed
-        } else {
-            pendingDiscovery = (start,elapsed)
+        } else if start > (last?.start ?? -1) {
+            pendingDiscovery[start] = elapsed
+            // Bound entries from windows closed before their first preview.
+            if pendingDiscovery.count > 4, let oldest = pendingDiscovery.keys.min() {
+                pendingDiscovery.removeValue(forKey:oldest)
+            }
         }
     }
 }
@@ -446,10 +450,17 @@ if CommandLine.arguments.contains("--test") {
     checkTest(sampleTimes.elapsed(100.125) == 125 && sampleTimes.elapsed(99) == 0)
     let stats = PreviewStats()
     sampleTimes.preview = 125
+    stats.recordDiscovery(start:101,elapsed:190)
+    stats.recordDiscovery(start:100,elapsed:180)
     stats.record(sampleTimes)
     stats.record(PreviewTimes(start:99))
     stats.record(PreviewTimes(start:100))
     checkTest(stats.last?.preview == 125 && stats.last?.discovery == 180)
+    stats.recordDiscovery(start:99,elapsed:999)
+    stats.record(PreviewTimes(start:101))
+    checkTest(stats.last?.discovery == 190)
+    stats.record(PreviewTimes(start:102))
+    checkTest(stats.last?.discovery == nil)
     let laterStats = PreviewStats()
     var laterSample = PreviewTimes(start:200)
     laterSample.preview = 300

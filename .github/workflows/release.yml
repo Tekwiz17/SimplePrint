@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    # Routine development commits can be validated on main without publishing a release.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]'))
     runs-on: macos-26
     timeout-minutes: 15
     steps:

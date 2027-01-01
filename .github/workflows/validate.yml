@@ -1,0 +1,27 @@
+name: Validate macOS apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '*.swift'
+      - 'build.sh'
+      - 'scanner-build.sh'
+      - 'tests/**'
+      - '.github/workflows/validate.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test loopback receiver
+        run: clang tests/receiver.c -o "$RUNNER_TEMP/receiver-test" && "$RUNNER_TEMP/receiver-test"
+      - name: Build and test both universal apps
+        run: bash build.sh
+      - name: Test cold socket activation
+        run: python3 tests/activation.py

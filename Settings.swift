@@ -218,7 +218,10 @@ struct SettingsPane:View {
                     LabeledContent("PDF received",value:"\(t.transfer) ms")
                     LabeledContent("PDF checked",value:"\(t.parsed) ms")
                     LabeledContent("Preview ready",value:"\(t.preview) ms")
-                    Text("Times start when the app receives the connection. They overlap and exclude earlier macOS processing.")
+                    if let discovery = t.discovery {
+                        LabeledContent("Printer list ready",value:"\(discovery) ms")
+                    }
+                    Text("Times start when the app receives the connection. Printer discovery runs in parallel with PDF transfer, so these stages can overlap. Earlier macOS processing is excluded.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

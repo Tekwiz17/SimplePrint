@@ -12,6 +12,7 @@ struct PreviewTimes {
     var transfer = 0
     var parsed = 0
     var preview = 0
+    var discovery:Int?
     func elapsed(_ now:TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
         max(0,Int(((now-start)*1000).rounded()))
     }
@@ -19,9 +20,23 @@ struct PreviewTimes {
 final class PreviewStats:ObservableObject {
     static let shared = PreviewStats()
     @Published private(set) var last:PreviewTimes?
+    private var pendingDiscovery:(start:TimeInterval,elapsed:Int)?
     func record(_ sample:PreviewTimes) {
         guard sample.start > (last?.start ?? -1) else { return }
-        last = sample
+        var completed = sample
+        if pendingDiscovery?.start == sample.start {
+            completed.discovery = pendingDiscovery?.elapsed
+            pendingDiscovery = nil
+        }
+        last = completed
+    }
+    func recordDiscovery(start:TimeInterval,elapsed:Int) {
+        if var completed = last, completed.start == start {
+            completed.discovery = elapsed
+            last = completed
+        } else {
+            pendingDiscovery = (start,elapsed)
+        }
     }
 }
 
@@ -434,8 +449,14 @@ if CommandLine.arguments.contains("--test") {
     stats.record(sampleTimes)
     stats.record(PreviewTimes(start:99))
     stats.record(PreviewTimes(start:100))
-    checkTest(stats.last?.preview == 125)
-    print("Preview timing and out-of-order completion passed")
+    checkTest(stats.last?.preview == 125 && stats.last?.discovery == 180)
+    let laterStats = PreviewStats()
+    var laterSample = PreviewTimes(start:200)
+    laterSample.preview = 300
+    laterStats.record(laterSample)
+    laterStats.recordDiscovery(start:200,elapsed:240)
+    checkTest(laterStats.last?.discovery == 240)
+    print("Preview and asynchronous printer-discovery timing passed")
     let testDoc = PDFDocument(data:sample as Data)!
     checkTest(looksBlank(testDoc.page(at:0)!))
     checkTest(!looksBlank(testDoc.page(at:1)!))

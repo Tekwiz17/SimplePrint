@@ -132,6 +132,7 @@ struct PrinterChoices:View {
 struct Destination: View {
     @Binding var name:String
     let discovery:Task<[Printer],Never>
+    let times:PreviewTimes
     var selection:(Printer?)->Void
     private func choose(_ p:Printer) {
         name = p.id
@@ -243,10 +244,12 @@ struct Destination: View {
         let request = UUID()
         generation = request
         refreshing = true
+        let initialLoad = !loaded
         let pending = loaded ? Task.detached(priority:.utility) { livePrinters() } : discovery
         Task { @MainActor in
             let found = await pending.value
             guard request == generation else { return }
+            if initialLoad { PreviewStats.shared.recordDiscovery(start:times.start,elapsed:times.elapsed()) }
             do {
                 if !loaded, let initial = found.first(where:{$0.id == name}),
                    let key = initial.routeKey(found), UserDefaults.standard.string(forKey:"defaultRoute."+key) != nil {
@@ -661,7 +664,7 @@ struct Job: View {
                 }
                 ScrollView {
                     VStack(alignment:.leading,spacing:10) {
-                        Destination(name:$name,discovery:discovery,selection:{ selected = $0 })
+                        Destination(name:$name,discovery:discovery,times:times,selection:{ selected = $0 })
                         pagePicker
                         HStack {
                             Text("Copies")

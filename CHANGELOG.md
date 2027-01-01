@@ -1,5 +1,5 @@
-- Open the print window with a lighter loading view and reduce delays during cold starts.
-- Find Save Ink in Advanced, with a drop icon when it’s on.
-- Reopen printer options faster while SimplePrint checks for driver changes.
-- Hide empty blank-page counts and keep SimpleScan’s review controls compact.
-- Generate native website previews with sample documents during release builds.
+- Find printers sooner while the print preview opens and the PDF arrives.
+- Handle bursts of print requests with a bounded queue instead of silently dropping the fifth transfer.
+- Warn when the print transfer queue is full so missing documents can be resent.
+- See printer-list readiness alongside print-preview timings in Diagnostics.
+- Improve automated coverage for clean Homebrew installs, receiver restarts and overlapping jobs.

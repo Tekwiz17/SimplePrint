@@ -5,7 +5,7 @@ on:
     types: [published]
   push:
     branches: [main]
-    paths: ['.github/workflows/screenshots.yml', 'tests/publish-shots.sh', 'tests/StudioShots.swift', 'tests/screenshots.py', 'main.swift', 'PrintDialog.swift', 'Settings.swift']
+    paths: ['.github/workflows/screenshots.yml', 'tests/publish-shots.sh', 'tests/StudioShots.swift', 'tests/screenshots.py', 'tests/activation.py', 'main.swift', 'PrintDialog.swift', 'Settings.swift']
 permissions:
   contents: read
 jobs:

@@ -17,7 +17,7 @@ jobs:
     # Routine development commits can be validated on main without publishing a release.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]'))
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,6 +71,19 @@ jobs:
           path.write_text(text)
           PY
           ruby -c Casks/simpleprint.rb
+      - name: Refresh native screenshots
+        id: screenshots
+        run: |
+          sudo lpadmin -p SimplePrint -D SimplePrint -v socket://127.0.0.1:49371 -P "$PWD/SimplePrint.ppd" -E
+          lpoptions -d SimplePrint
+          bash tests/publish-shots.sh
+      - uses: actions/upload-artifact@v4
+        if: steps.screenshots.outcome == 'success'
+        with:
+          name: native-tour
+          path: ${{ runner.temp }}/tour/*.webp
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish universal app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,20 +115,3 @@ jobs:
         run: |
           if [ "$RESULT" != success ]; then RESULT=failure; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=macOS-release -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f description="SimplePrint v$VERSION"
-      - name: Refresh native screenshots
-        id: screenshots
-        continue-on-error: true
-        run: |
-          sudo lpadmin -p SimplePrint -D SimplePrint -v socket://127.0.0.1:49371 -P "$PWD/SimplePrint.ppd" -E
-          lpoptions -d SimplePrint
-          bash tests/publish-shots.sh
-      - uses: actions/upload-artifact@v4
-        if: steps.screenshots.outcome == 'success'
-        continue-on-error: true
-        with:
-          name: native-tour
-          path: ${{ runner.temp }}/tour/*.webp
-          if-no-files-found: error
-          retention-days: 14
-      - if: steps.screenshots.outcome == 'failure'
-        run: echo "::warning::Screenshots unchanged. Check the capture log and run Refresh native screenshots on main."

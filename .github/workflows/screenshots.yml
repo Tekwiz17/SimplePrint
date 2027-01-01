@@ -1,6 +1,8 @@
 name: Refresh native screenshots
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths: ['.github/workflows/screenshots.yml', 'tests/publish-shots.sh', 'tests/StudioShots.swift', 'tests/screenshots.py']
@@ -8,7 +10,7 @@ permissions:
   contents: read
 jobs:
   refresh:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'release'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -37,3 +39,52 @@ jobs:
           path: ${{ runner.temp }}/tour/*.webp
           if-no-files-found: error
           retention-days: 14
+
+  homebrew-clean-install:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Wait for the published release checksum to reach main
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          expected="${RELEASE_TAG#v}"
+          for attempt in $(seq 1 60); do
+            git fetch --no-tags origin main
+            git checkout --detach origin/main
+            actual=$(awk -F '"' '/^  version /{print $2}' Casks/simpleprint.rb)
+            if [ "$actual" = "$expected" ]; then
+              echo "Cask $actual matches $RELEASE_TAG"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The Homebrew cask did not reach the release version $expected" >&2
+          exit 1
+      - name: Install the published cask on a clean macOS runner
+        run: |
+          set -euo pipefail
+          version=$(awk -F '"' '/^  version /{print $2}' Casks/simpleprint.rb)
+          test -n "$version"
+          brew install --cask ./Casks/simpleprint.rb
+          app=/Applications/SimplePrint.app
+          scan="$app/Contents/Helpers/SimpleScan.app"
+          test -x "$app/Contents/MacOS/SimplePrint"
+          test -x "$scan/Contents/MacOS/SimpleScan"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$scan/Contents/Info.plist")" = "$version"
+          codesign --verify --deep --strict "$app"
+          if xattr -lr "$app" | grep -q 'com.apple.quarantine'; then
+            echo "The cask left quarantine attributes on the installed app" >&2
+            exit 1
+          fi
+          "$app/Contents/MacOS/SimplePrint" --test
+          "$scan/Contents/MacOS/SimpleScan" --test
+          brew uninstall --cask simpleprint
+          test ! -e "$app"

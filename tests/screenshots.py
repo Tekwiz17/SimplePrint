@@ -1,5 +1,5 @@
 """Create and check the complete native tour set without altering the release build."""
-import platform, shlex, shutil, subprocess, tempfile
+import os, platform, shlex, shutil, socket, subprocess, tempfile
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
@@ -241,6 +241,16 @@ def run(folder):
                     proc.kill()
                     raise
                 if code: raise subprocess.CalledProcessError(code,proc.args)
+    # Exercise launchd teardown and re-registration twice on a clean CI Mac.
+    # A successful bind confirms bootout released the reserved loopback port.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        activation = Path(__file__).with_name("activation.py").resolve()
+        for cycle in range(2):
+            subprocess.run(["python3",str(activation)],cwd=folder,check=True,timeout=45)
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+                probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+                probe.bind(("127.0.0.1",49371))
+            print(f"launchd teardown/re-bootstrap cycle {cycle+1} passed",flush=True)
 
 
 if __name__=='__main__':

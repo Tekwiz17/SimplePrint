@@ -46,15 +46,13 @@ final class PreviewStats:ObservableObject {
 
 final class Receiver {
     var data = Data()
-    var announced = false
     private let clock = PreviewTimes()
     private var shown = 0
-    private var discovery:Task<[Printer],Never>?
     var panel:NSWindow?
     let fd:Int32
     static let capacity = DispatchSemaphore(value:4)
     init(_ fd:Int32) { self.fd = fd }
-    func start() {
+    func start(discover: @escaping @Sendable () -> [Printer] = { livePrinters() }) {
         guard Self.capacity.wait(timeout:.now()) == .success else { close(fd); return }
         DispatchQueue.global(qos:.userInitiated).async { [self] in
             // Only keep the process responsive while receiving this job.
@@ -68,6 +66,7 @@ final class Receiver {
             var timeout = timeval(tv_sec:30,tv_usec:0)
             _ = setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
             var buffer = [UInt8](repeating:0,count:65536)
+            var lookup:Task<[Printer],Never>?
             while true {
                 let count = buffer.withUnsafeMutableBytes { Darwin.read(fd,$0.baseAddress,$0.count) }
                 if count < 0 && errno == EINTR { continue }
@@ -80,19 +79,20 @@ final class Receiver {
                     return
                 }
                 buffer.withUnsafeBufferPointer { data.append($0.baseAddress!,count:count) }
-                if !announced && data.starts(with:Data("%PDF-".utf8)) {
-                    announced = true
+                if lookup == nil && data.starts(with:Data("%PDF-".utf8)) {
                     DispatchQueue.main.async { [self] in
                         panel = app.beginJob()
                         shown = clock.elapsed()
-                        discovery = Task.detached(priority:.userInitiated) { livePrinters() }
                     }
+                    // Overlap printer lookup with window setup and the remaining transfer.
+                    lookup = Task.detached(priority:.userInitiated) { discover() }
                 }
             }
             guard !data.isEmpty else { return }
             let received = clock.elapsed()
             // Finish validation here, then hand sole use of the PDF to the UI.
-            let document = announced ? PDFDocument(data:data) : nil
+            let discovery = lookup
+            let document = discovery != nil ? PDFDocument(data:data) : nil
             let valid = document.map { !$0.isLocked && $0.pageCount > 0 } ?? false
             let parsed = clock.elapsed()
             DispatchQueue.main.async { [self] in
@@ -713,15 +713,26 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
         let started = ProcessInfo.processInfo.systemUptime
         let pipe = Pipe()
         let receiver = Receiver(dup(pipe.fileHandleForReading.fileDescriptor))
-        receiver.start()
-        pipe.fileHandleForWriting.write(bytes.prefix(5))
+        let lookupStarted = DispatchSemaphore(value:0)
+        receiver.start {
+            lookupStarted.signal()
+            return livePrinters()
+        }
+        pipe.fileHandleForWriting.write(bytes.prefix(2))
+        pipe.fileHandleForWriting.write(Data(bytes.dropFirst(2).prefix(3)))
+        // Deliberately keep the main run loop idle until lookup starts.
+        guard lookupStarted.wait(timeout:.now()+5) == .success else {
+            print("Printer lookup waited for the window or the rest of the PDF")
+            exit(1)
+        }
         waitUntil { receiver.panel?.isVisible == true }
         if warm && receiver.panel !== spare { exit(1) }
         pipe.fileHandleForWriting.write(Data(bytes.dropFirst(5)))
         pipe.fileHandleForWriting.closeFile()
         waitUntil { (PreviewStats.shared.last?.start ?? 0) >= started }
+        waitUntil { PreviewStats.shared.last?.discovery != nil }
         let t = PreviewStats.shared.last!
-        print("Preview sample warm=\(warm) window=\(t.panel)ms ready=\(t.preview)ms")
+        print("Preview sample warm=\(warm) window=\(t.panel)ms ready=\(t.preview)ms printers=\(t.discovery!)ms")
         receiver.panel?.close()
         waitUntil { receiver.panel?.contentView == nil && app.standby != nil }
         app.discardStandby()

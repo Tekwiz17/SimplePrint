@@ -50,11 +50,30 @@ final class Receiver {
     private var shown = 0
     var panel:NSWindow?
     let fd:Int32
-    static let capacity = DispatchSemaphore(value:4)
+    // Acknowledged jobs must survive short bursts. Waiting jobs hold only
+    // their descriptors until a reader is available, never a PDF buffer.
+    static let readers:OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "SimplePrint.receive"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 4
+        return queue
+    }()
+    private static let capacity = DispatchSemaphore(value:16)
+    private static let overflowNotice = DispatchSemaphore(value:1)
     init(_ fd:Int32) { self.fd = fd }
     func start(discover: @escaping @Sendable () -> [Printer] = { livePrinters() }) {
-        guard Self.capacity.wait(timeout:.now()) == .success else { close(fd); return }
-        DispatchQueue.global(qos:.userInitiated).async { [self] in
+        guard Self.capacity.wait(timeout:.now()) == .success else {
+            close(fd)
+            if Self.overflowNotice.wait(timeout:.now()) == .success {
+                DispatchQueue.main.async {
+                    defer { Receiver.overflowNotice.signal() }
+                    app.alert("SimplePrint’s queue is full. Check your open previews and resend any missing documents after the transfers finish.")
+                }
+            }
+            return
+        }
+        Self.readers.addOperation { [self] in
             // Only keep the process responsive while receiving this job.
             let activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Receive a print job")
             defer {
@@ -706,7 +725,16 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
         if !condition() { print("Preview test timed out"); exit(1) }
     }
     // Repeat after releasing standby to simulate the one-minute expiry.
-    for warm in [false,true,false] {
+    for (index,warm) in [false,true,false,false].enumerated() {
+        // The last run queues a real preview behind four unfinished streams.
+        let burst = index == 3
+        let blockers = (0..<(burst ? 4 : 0)).map { _ in Pipe() }
+        for blocker in blockers {
+            Receiver(dup(blocker.fileHandleForReading.fileDescriptor)).start()
+        }
+        if burst {
+            waitUntil { Receiver.readers.operations.filter { $0.isExecuting }.count == 4 }
+        }
         if warm { app.warmPreview() }
         let spare = app.standby
         guard (spare != nil) == warm else { exit(1) }
@@ -720,6 +748,13 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
         }
         pipe.fileHandleForWriting.write(bytes.prefix(2))
         pipe.fileHandleForWriting.write(Data(bytes.dropFirst(2).prefix(3)))
+        if burst {
+            guard Receiver.readers.operationCount == 5 else {
+                print("Fifth job was dropped while four transfers were active")
+                exit(1)
+            }
+            for blocker in blockers { blocker.fileHandleForWriting.closeFile() }
+        }
         // Deliberately keep the main run loop idle until lookup starts.
         guard lookupStarted.wait(timeout:.now()+5) == .success else {
             print("Printer lookup waited for the window or the rest of the PDF")
@@ -732,6 +767,7 @@ if CommandLine.arguments.contains("--preview-test"), ProcessInfo.processInfo.env
         waitUntil { (PreviewStats.shared.last?.start ?? 0) >= started }
         waitUntil { PreviewStats.shared.last?.discovery != nil }
         let t = PreviewStats.shared.last!
+        if burst { print("Queued fifth job reached preview after four active transfers") }
         print("Preview sample warm=\(warm) window=\(t.panel)ms ready=\(t.preview)ms printers=\(t.discovery!)ms")
         receiver.panel?.close()
         waitUntil { receiver.panel?.contentView == nil && app.standby != nil }
